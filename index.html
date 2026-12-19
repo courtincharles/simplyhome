@@ -1301,10 +1301,7 @@
       });
 
       async function doSignOut() {
-        if (realtimeChannel && sb) {
-          await sb.removeChannel(realtimeChannel);
-          realtimeChannel = null;
-        }
+        stopRealtimeAndPolling();
         supaSessionId = null;
         activeHouseholdId = null;
         activeHouseholdName = 'Mon espace';
@@ -1318,10 +1315,7 @@
       }
 
       $('btnSignOut').addEventListener('click', async () => {
-        if (realtimeChannel && sb) {
-          await sb.removeChannel(realtimeChannel);
-          realtimeChannel = null;
-        }
+        stopRealtimeAndPolling();
         supaSessionId = null;
         supaReady = false;
         await enterLobby();
@@ -1780,29 +1774,70 @@
         }
       }
 
-      function supaSubscribe() {
-        if (!sb || !supaSessionId) return;
-        if (realtimeChannel) {
+      let pollTimer = null;
+
+      function stopRealtimeAndPolling() {
+        if (realtimeChannel && sb) {
           sb.removeChannel(realtimeChannel);
           realtimeChannel = null;
         }
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      }
+
+      async function supaPullSessionMeta() {
+        if (!sb || !supaSessionId || state.offline) return;
+        const { data, error } = await sb
+          .from('shopping_sessions')
+          .select('mode, store_name, alert_seq')
+          .eq('id', supaSessionId)
+          .single();
+        if (error || !data) return;
+        let changed = false;
+        if (data.mode && data.mode !== state.mode) {
+          state.mode = data.mode;
+          changed = true;
+        }
+        if (data.store_name && data.store_name !== state.store) {
+          state.store = data.store_name;
+          changed = true;
+        }
+        if (typeof data.alert_seq === 'number' && data.alert_seq > state.alertSeq) {
+          state.alertSeq = data.alert_seq;
+          changed = true;
+        }
+        if (changed) {
+          saveState();
+          render();
+        }
+      }
+
+      function supaSubscribe() {
+        if (!sb || !supaSessionId) return;
+        stopRealtimeAndPolling();
+
         realtimeChannel = sb.channel('simplyhome-live-' + supaSessionId)
           .on('postgres_changes', {
             event: '*',
             schema: 'public',
-            table: 'session_items',
-            filter: `session_id=eq.${supaSessionId}`
-          }, () => {
-            if (!state.offline) supaPullItems();
+            table: 'session_items'
+          }, (payload) => {
+            if (state.offline) return;
+            const row = payload.new || payload.old || {};
+            if (!row.session_id || row.session_id === supaSessionId) {
+              supaPullItems();
+            }
           })
           .on('postgres_changes', {
-            event: 'UPDATE',
+            event: '*',
             schema: 'public',
-            table: 'shopping_sessions',
-            filter: `id=eq.${supaSessionId}`
+            table: 'shopping_sessions'
           }, (payload) => {
             if (state.offline) return;
             const row = payload.new || {};
+            if (row.id && row.id !== supaSessionId) return;
             if (row.mode) state.mode = row.mode;
             if (row.store_name) state.store = row.store_name;
             if (typeof row.alert_seq === 'number' && row.alert_seq > state.alertSeq) {
@@ -1811,7 +1846,21 @@
             saveState();
             render();
           })
-          .subscribe();
+          .subscribe((status) => {
+            if (status === 'SUBSCRIBED') {
+              $('syncLabel').textContent = 'Supabase · Temps réel';
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+              $('syncLabel').textContent = 'Supabase · Repli sync (3s)';
+            }
+          });
+
+        // Filet de sécurité si Realtime n'est pas activé sur la publication Supabase
+        pollTimer = setInterval(() => {
+          if (!state.offline && supaReady && supaSessionId && document.visibilityState === 'visible') {
+            supaPullItems();
+            supaPullSessionMeta();
+          }
+        }, 3000);
       }
 
       function showToast(msg, onUndo) {
