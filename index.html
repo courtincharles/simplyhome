@@ -847,7 +847,7 @@
               <p id="lobbyEmailLabel" class="brand-sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></p>
             </div>
           </div>
-          <button type="button" id="btnLobbySignOut" class="btn">Sortir</button>
+          <button type="button" id="btnLobbySignOut" class="btn">Déconnexion</button>
         </div>
 
         <div id="lobbyError" class="auth-error hidden"></div>
@@ -900,7 +900,7 @@
             </button>
             <button type="button" class="btn" data-view="prices">Prix</button>
             <button type="button" class="btn" data-view="comparator">Comparateur</button>
-            <button type="button" class="btn" id="btnSignOut" title="Déconnexion">Sortir</button>
+            <button type="button" class="btn" id="btnSignOut" title="Retourner en salle d’attente">Sortir</button>
           </div>
         </div>
 
@@ -1297,7 +1297,15 @@
         updateScreenUI();
       }
 
-      $('btnSignOut').addEventListener('click', doSignOut);
+      $('btnSignOut').addEventListener('click', async () => {
+        if (realtimeChannel && sb) {
+          await sb.removeChannel(realtimeChannel);
+          realtimeChannel = null;
+        }
+        supaSessionId = null;
+        supaReady = false;
+        await enterLobby();
+      });
       $('btnLobbySignOut').addEventListener('click', doSignOut);
 
       // --- SALLE D'ATTENTE & ESPACES ---
