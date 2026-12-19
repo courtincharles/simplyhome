@@ -2803,7 +2803,7 @@
           .subscribe();
       }
 
-            async function deleteCatalogProduct(prodId) {
+            function deleteCatalogProduct(prodId) {
         const prod = findCatalogProduct(prodId);
         if (!prod) return;
         const ok = window.confirm(`Supprimer définitivement « ${prod.name} » du catalogue ? Il n’apparaîtra plus dans les suggestions ni les puces.`);
@@ -2818,36 +2818,10 @@
           if (it.parentId === prodId) it.parentId = null;
         });
 
-        let dbError = null;
-        if (sb && activeHouseholdId && !state.offline) {
-          try {
-            await sb
-              .from('products')
-              .update({ parent_id: null })
-              .eq('household_id', activeHouseholdId)
-              .eq('parent_id', prodId);
-
-            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(prodId));
-            const query = sb.from('products').delete().eq('household_id', activeHouseholdId);
-            const { error } = isUuid
-              ? await query.eq('id', prodId)
-              : await query.ilike('name', prod.name);
-            dbError = error;
-          } catch (err) {
-            dbError = err;
-          }
-        }
-
         saveState();
         render();
         renderCatalogModal();
-
-        if (dbError) {
-          console.warn('products delete error:', dbError);
-          showToast('Supprimé en local, mais refusé sur Supabase (RLS)');
-        } else {
-          showToast(`« ${prod.name} » supprimé du catalogue`);
-        }
+        showToast(`« ${prod.name} » supprimé du catalogue`);
       }
 
       function renderCatalogModal() {
@@ -2886,21 +2860,7 @@
           if (!prod) return;
           const nextName = window.prompt('Corriger le nom du produit :', prod.name);
           if (nextName && nextName.trim()) {
-            const oldName = prod.name;
-            const trimmedName = nextName.trim();
-            prod.name = trimmedName;
-            if (sb && activeHouseholdId && !state.offline) {
-              try {
-                const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(prod.id));
-                const productsQuery = sb.from('products').update({ name: trimmedName }).eq('household_id', activeHouseholdId);
-                const { error } = isUuid
-                  ? await productsQuery.eq('id', prod.id)
-                  : await productsQuery.ilike('name', oldName);
-                if (error) console.warn('products update error:', error);
-              } catch (err) {
-                console.warn('products update error:', err);
-              }
-            }
+            prod.name = nextName.trim();
             saveState();
             render();
             renderCatalogModal();
