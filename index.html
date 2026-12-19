@@ -182,6 +182,8 @@
       align-items: center;
       gap: 6px;
       flex-shrink: 0;
+      flex-wrap: wrap;
+      justify-content: flex-end;
     }
 
     .btn {
@@ -198,6 +200,7 @@
       justify-content: center;
       gap: 5px;
       transition: transform 0.08s ease, background 0.15s ease;
+      position: relative;
     }
 
     .btn:active {
@@ -246,6 +249,16 @@
     .btn-ghost-danger:hover {
       background: var(--danger-soft);
       color: var(--danger);
+    }
+
+    .invite-dot {
+      background: var(--amber);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 800;
+      border-radius: 999px;
+      padding: 1px 6px;
+      line-height: 1.3;
     }
 
     .status-strip {
@@ -764,6 +777,32 @@
       border-radius: 12px;
       border: 1px solid var(--border);
     }
+
+    .section-title {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .space-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 10px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface-2);
+      font-size: 13px;
+    }
+
+    .space-row.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
   </style>
 </head>
 <body>
@@ -809,6 +848,10 @@
             </div>
           </div>
           <div class="nav-actions">
+            <button type="button" class="btn" id="btnOpenSpaces">
+              <span>Espaces</span>
+              <span id="inviteBadge" class="invite-dot hidden">0</span>
+            </button>
             <button type="button" class="btn" data-view="prices">Prix</button>
             <button type="button" class="btn" data-view="comparator">Comparateur</button>
             <button type="button" class="btn" id="btnSignOut" title="Déconnexion">Sortir</button>
@@ -818,6 +861,7 @@
         <div class="status-strip">
           <span id="progressText" style="font-weight:700;color:var(--text);">0 / 0 dans le caddie</span>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span id="spaceNameLabel" style="font-weight:800;color:var(--primary-dark);">Mon espace</span>
             <span id="userEmailLabel" style="font-weight:600;"></span>
             <select id="storeSelect" class="store-select" aria-label="Choisir l'enseigne">
               <option value="Leclerc">Leclerc</option>
@@ -966,6 +1010,52 @@
       <button type="button" id="btnToastUndo" class="toast-btn">Annuler</button>
     </div>
 
+    <!-- MODALE ESPACES & SALLE D'ATTENTE -->
+    <div id="spacesModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <strong style="font-size:15px;">Espaces & Invitations</strong>
+            <div style="font-size:12px;color:var(--muted);">Salle d'attente, création et partage</div>
+          </div>
+          <button type="button" class="btn" data-close="spacesModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="spacesStatusMsg" class="auth-info hidden"></div>
+
+          <div>
+            <div class="section-title">Salle d'attente (invitations reçues)</div>
+            <div id="incomingInvitesList" class="item-list"></div>
+          </div>
+
+          <div>
+            <div class="section-title">Mes espaces</div>
+            <div id="mySpacesList" class="item-list"></div>
+          </div>
+
+          <div class="card" style="padding:10px;">
+            <div class="section-title">Créer un nouvel espace privé</div>
+            <form id="createSpaceForm" class="form-row">
+              <input id="newSpaceName" class="input" type="text" placeholder="Ex: Courses perso, Famille…" required />
+              <button type="submit" class="btn btn-primary">Créer</button>
+            </form>
+          </div>
+
+          <div class="card" style="padding:10px;">
+            <div class="section-title">Inviter dans l'espace actif</div>
+            <form id="inviteMemberForm" class="form-row">
+              <input id="inviteEmailInput" class="input" type="email" placeholder="email@exemple.fr" required />
+              <button type="submit" class="btn btn-amber">Inviter</button>
+            </form>
+            <div id="outgoingInvitesList" class="item-list" style="margin-top:8px;"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" style="flex:1;" data-close="spacesModal">Fermer</button>
+        </div>
+      </div>
+    </div>
+
     <!-- MODALE RENOMMAGE / PRÉCISION -->
     <div id="renameModal" class="modal-backdrop hidden">
       <div class="modal-card">
@@ -1042,6 +1132,10 @@
 
       let currentUser = null;
       let activeHouseholdId = null;
+      let activeHouseholdName = 'Mon espace';
+      let mySpaces = [];
+      let incomingInvites = [];
+      let outgoingInvites = [];
       let supaSessionId = null;
       let supaReady = false;
       let realtimeChannel = null;
@@ -1090,6 +1184,10 @@
       let renameTargetId = null;
       let receiptDraft = [];
 
+      function spaceStorageKey(userId) {
+        return `simplyhome_active_space_${userId || 'anon'}`;
+      }
+
       function loadState() {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
@@ -1118,6 +1216,14 @@
         $('authGate').classList.toggle('hidden', loggedIn);
         $('appShell').classList.toggle('hidden', !loggedIn);
         $('userEmailLabel').textContent = currentUser?.email || '';
+        $('spaceNameLabel').textContent = activeHouseholdName || 'Mon espace';
+        const badge = $('inviteBadge');
+        if (incomingInvites.length > 0) {
+          badge.textContent = String(incomingInvites.length);
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
       }
 
       // --- AUTH ---
@@ -1175,36 +1281,132 @@
         }
         supaSessionId = null;
         activeHouseholdId = null;
+        activeHouseholdName = 'Mon espace';
+        mySpaces = [];
+        incomingInvites = [];
+        outgoingInvites = [];
         supaReady = false;
         if (sb) await sb.auth.signOut();
       });
 
-      // --- FONCTIONS SUPABASE ---
-      async function resolveHouseholdId() {
-        const { data, error } = await sb
-          .from('household_members')
-          .select('household_id')
-          .eq('user_id', currentUser.id)
-          .limit(1);
+      // --- ESPACES & SALLE D'ATTENTE (SUPABASE) ---
+      async function loadSpacesAndInvites() {
+        if (!sb || !currentUser) return;
 
-        if (error) throw error;
-        if (data && data.length > 0 && data[0].household_id) {
-          return data[0].household_id;
+        // 1. Espaces où l'utilisateur est membre
+        const { data: members, error: memErr } = await sb
+          .from('household_members')
+          .select('household_id, role')
+          .eq('user_id', currentUser.id);
+        if (memErr) throw memErr;
+
+        const ids = (members || []).map((m) => m.household_id);
+        if (ids.length > 0) {
+          const { data: hhRows } = await sb
+            .from('households')
+            .select('id, name')
+            .in('id', ids);
+          const nameMap = new Map((hhRows || []).map((h) => [h.id, h.name || 'Espace']));
+          mySpaces = (members || []).map((m) => ({
+            id: m.household_id,
+            role: m.role || 'member',
+            name: nameMap.get(m.household_id) || 'Espace'
+          }));
+        } else {
+          mySpaces = [];
         }
-        return cfg.householdId || null;
+
+        // 2. Invitations reçues (salle d'attente)
+        const userEmail = (currentUser.email || '').toLowerCase();
+        const { data: inc } = await sb
+          .from('household_invitations')
+          .select('id, household_id, invited_email, status, created_at')
+          .eq('status', 'pending')
+          .ilike('invited_email', userEmail);
+
+        const incIds = (inc || []).map((i) => i.household_id);
+        let incNames = new Map();
+        if (incIds.length > 0) {
+          const { data: hhInc } = await sb.from('households').select('id, name').in('id', incIds);
+          incNames = new Map((hhInc || []).map((h) => [h.id, h.name || 'Espace partagé']));
+        }
+        incomingInvites = (inc || []).map((i) => ({
+          ...i,
+          householdName: incNames.get(i.household_id) || 'Espace partagé'
+        }));
+
+        // 3. Invitations envoyées pour l'espace actif
+        if (activeHouseholdId) {
+          const { data: out } = await sb
+            .from('household_invitations')
+            .select('id, invited_email, status, created_at')
+            .eq('household_id', activeHouseholdId)
+            .order('created_at', { ascending: false });
+          outgoingInvites = out || [];
+        } else {
+          outgoingInvites = [];
+        }
       }
 
-      async function supaInit() {
+      async function createPersonalSpace(name) {
+        const cleanName = (name || '').trim() || 'Mon espace';
+        const { data: hh, error: hhErr } = await sb
+          .from('households')
+          .insert({ name: cleanName })
+          .select('id, name')
+          .single();
+        if (hhErr) throw hhErr;
+
+        const { error: memErr } = await sb
+          .from('household_members')
+          .insert({ household_id: hh.id, user_id: currentUser.id, role: 'owner' });
+        if (memErr) throw memErr;
+
+        return hh;
+      }
+
+      async function resolveHouseholdId() {
+        await loadSpacesAndInvites();
+        const savedId = localStorage.getItem(spaceStorageKey(currentUser.id));
+        if (savedId && mySpaces.some((s) => s.id === savedId)) {
+          return savedId;
+        }
+        if (mySpaces.length > 0) {
+          return mySpaces[0].id;
+        }
+        // Aucun espace lié : création automatique d'un espace privé à soi
+        const prefix = (currentUser.email || 'Moi').split('@')[0];
+        const created = await createPersonalSpace(`Courses de ${prefix}`);
+        await loadSpacesAndInvites();
+        return created.id;
+      }
+
+      async function switchSpace(householdId) {
+        if (!householdId) return;
+        localStorage.setItem(spaceStorageKey(currentUser.id), householdId);
+        supaSessionId = null;
+        supaReady = false;
+        await supaInit(householdId);
+        renderSpacesModal();
+      }
+
+      async function supaInit(forcedHouseholdId = null) {
         if (!sb || !currentUser) {
           updateAuthGateUI();
           return;
         }
         updateAuthGateUI();
         try {
-          activeHouseholdId = await resolveHouseholdId();
-          if (!activeHouseholdId) {
-            throw new Error('Aucun foyer associé à ce compte dans household_members.');
+          if (forcedHouseholdId) {
+            await loadSpacesAndInvites();
+            activeHouseholdId = forcedHouseholdId;
+          } else {
+            activeHouseholdId = await resolveHouseholdId();
           }
+
+          const currentSpace = mySpaces.find((s) => s.id === activeHouseholdId);
+          activeHouseholdName = currentSpace?.name || 'Espace';
+          localStorage.setItem(spaceStorageKey(currentUser.id), activeHouseholdId);
 
           const { data: existing, error: selErr } = await sb
             .from('shopping_sessions')
@@ -1217,10 +1419,10 @@
 
           if (existing && existing.length > 0) {
             supaSessionId = existing[0].id;
-            state.mode = existing[0].mode || state.mode;
+            state.mode = existing[0].mode || 'shopping';
             if (existing[0].store_name) state.store = existing[0].store_name;
             if (typeof existing[0].alert_seq === 'number') {
-              state.alertSeq = Math.max(state.alertSeq, existing[0].alert_seq);
+              state.alertSeq = Math.max(0, existing[0].alert_seq);
             }
           } else {
             const { data: created, error: insErr } = await sb
@@ -1228,17 +1430,18 @@
               .insert({
                 household_id: activeHouseholdId,
                 store_name: state.store,
-                mode: state.mode,
-                alert_seq: state.alertSeq
+                mode: 'shopping',
+                alert_seq: 0
               })
               .select()
               .single();
             if (insErr) throw insErr;
             supaSessionId = created.id;
+            state.items = [];
           }
 
           supaReady = true;
-          await Promise.all([supaPullItems(), supaPullObservations()]);
+          await Promise.all([supaPullItems(), supaPullObservations(), loadSpacesAndInvites()]);
           supaSubscribe();
           saveState();
           render();
@@ -1640,6 +1843,150 @@
 
         triggerShakeIfNeeded();
       }
+
+      function renderSpacesModal() {
+        if (!incomingInvites.length) {
+          $('incomingInvitesList').innerHTML = '<div class="empty-box" style="padding:12px;">Aucune invitation en attente.</div>';
+        } else {
+          $('incomingInvitesList').innerHTML = incomingInvites.map((inv) => `
+            <div class="space-row">
+              <div style="min-width:0;">
+                <strong>${esc(inv.householdName)}</strong>
+                <div style="font-size:11px;color:var(--muted);">Invitation pour ${esc(inv.invited_email)}</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0;">
+                <button type="button" class="btn btn-primary" data-accept-inv="${esc(inv.id)}">Accepter</button>
+                <button type="button" class="btn" data-decline-inv="${esc(inv.id)}">Refuser</button>
+              </div>
+            </div>
+          `).join('');
+        }
+
+        if (!mySpaces.length) {
+          $('mySpacesList').innerHTML = '<div class="empty-box" style="padding:12px;">Aucun espace.</div>';
+        } else {
+          $('mySpacesList').innerHTML = mySpaces.map((sp) => `
+            <div class="space-row ${sp.id === activeHouseholdId ? 'active' : ''}">
+              <div style="min-width:0;">
+                <strong>${esc(sp.name)}</strong>
+                <div style="font-size:11px;color:var(--muted);">${esc(sp.role)}${sp.id === activeHouseholdId ? ' · Actif' : ''}</div>
+              </div>
+              ${sp.id === activeHouseholdId
+                ? '<span class="tag tag-receipt">Actif</span>'
+                : `<button type="button" class="btn" data-switch-space="${esc(sp.id)}">Ouvrir</button>`}
+            </div>
+          `).join('');
+        }
+
+        if (!outgoingInvites.length) {
+          $('outgoingInvitesList').innerHTML = '<div style="font-size:12px;color:var(--muted);">Aucune invitation envoyée pour cet espace.</div>';
+        } else {
+          $('outgoingInvitesList').innerHTML = outgoingInvites.map((inv) => `
+            <div class="summary-row">
+              <span style="font-weight:600;">${esc(inv.invited_email)}</span>
+              <span class="tag ${inv.status === 'accepted' ? 'tag-receipt' : (inv.status === 'declined' ? 'tag-none' : 'tag-promo')}">${esc(inv.status)}</span>
+            </div>
+          `).join('');
+        }
+      }
+
+      function setSpacesMsg(msg) {
+        const el = $('spacesStatusMsg');
+        if (!msg) {
+          el.classList.add('hidden');
+          el.textContent = '';
+        } else {
+          el.textContent = msg;
+          el.classList.remove('hidden');
+        }
+      }
+
+      $('btnOpenSpaces').addEventListener('click', async () => {
+        setSpacesMsg('');
+        $('spacesModal').classList.remove('hidden');
+        try {
+          await loadSpacesAndInvites();
+          renderSpacesModal();
+        } catch (err) {
+          setSpacesMsg(err?.message || 'Erreur chargement des espaces.');
+        }
+      });
+
+      $('createSpaceForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!sb || !currentUser) return;
+        const name = $('newSpaceName').value.trim();
+        if (!name) return;
+        try {
+          const hh = await createPersonalSpace(name);
+          $('newSpaceName').value = '';
+          await switchSpace(hh.id);
+          setSpacesMsg(`Espace « ${hh.name} » créé et activé.`);
+        } catch (err) {
+          setSpacesMsg(err?.message || 'Impossible de créer l’espace.');
+        }
+      });
+
+      $('inviteMemberForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!sb || !currentUser || !activeHouseholdId) return;
+        const email = $('inviteEmailInput').value.trim().toLowerCase();
+        if (!email) return;
+        try {
+          const { error } = await sb.from('household_invitations').upsert({
+            household_id: activeHouseholdId,
+            invited_email: email,
+            invited_by: currentUser.id,
+            status: 'pending'
+          }, { onConflict: 'household_id,invited_email' });
+          if (error) throw error;
+          $('inviteEmailInput').value = '';
+          await loadSpacesAndInvites();
+          renderSpacesModal();
+          setSpacesMsg(`Invitation envoyée à ${email} (visible dans sa salle d'attente).`);
+        } catch (err) {
+          setSpacesMsg(err?.message || 'Impossible d’envoyer l’invitation.');
+        }
+      });
+
+      $('spacesModal').addEventListener('click', async (e) => {
+        const switchBtn = e.target.closest('[data-switch-space]');
+        if (switchBtn) {
+          await switchSpace(switchBtn.dataset.switchSpace);
+          setSpacesMsg('Espace changé.');
+          return;
+        }
+        const acceptBtn = e.target.closest('[data-accept-inv]');
+        if (acceptBtn) {
+          try {
+            const { data: hhId, error } = await sb.rpc('accept_household_invitation', {
+              inv_id: acceptBtn.dataset.acceptInv
+            });
+            if (error) throw error;
+            await switchSpace(hhId);
+            setSpacesMsg('Invitation acceptée, tu as rejoint l’espace.');
+          } catch (err) {
+            setSpacesMsg(err?.message || 'Erreur lors de l’acceptation.');
+          }
+          return;
+        }
+        const declineBtn = e.target.closest('[data-decline-inv]');
+        if (declineBtn) {
+          try {
+            const { error } = await sb
+              .from('household_invitations')
+              .update({ status: 'declined' })
+              .eq('id', declineBtn.dataset.declineInv);
+            if (error) throw error;
+            await loadSpacesAndInvites();
+            renderSpacesModal();
+            updateAuthGateUI();
+            setSpacesMsg('Invitation refusée.');
+          } catch (err) {
+            setSpacesMsg(err?.message || 'Erreur lors du refus.');
+          }
+        }
+      });
 
       function renderShoppingView(remaining, inCart) {
         $('badgeListe').textContent = remaining.length;
@@ -2225,6 +2572,7 @@
           } else {
             supaSessionId = null;
             activeHouseholdId = null;
+            activeHouseholdName = 'Mon espace';
             supaReady = false;
             updateAuthGateUI();
           }
