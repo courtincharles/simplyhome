@@ -859,19 +859,9 @@
           <div id="lobbyIncomingList" class="item-list"></div>
         </div>
 
-        <!-- Inviter quelqu'un -->
-        <div class="card" style="padding:12px;">
-          <div class="section-title">Inviter à ma liste (illimité)</div>
-          <form id="lobbyInviteForm" class="form-row">
-            <input id="lobbyInviteEmail" class="input" type="email" required placeholder="email@exemple.fr" />
-            <button type="submit" class="btn btn-amber">Inviter</button>
-          </form>
-          <div id="lobbyOutgoingList" class="item-list" style="margin-top:8px;"></div>
-        </div>
-
-        <!-- Démarrer seul -->
+        <!-- Démarrer ses courses -->
         <button type="button" id="btnStartSolo" class="btn btn-primary" style="padding:13px;font-size:14px;">
-          🚀 Commencer seul / Ouvrir ma liste
+          🚀 Commencer ses courses
         </button>
 
         <!-- Espaces existants -->
@@ -930,6 +920,10 @@
       <main id="main" class="main">
         <!-- MODE FORCÉ 1 : LISTE / CADDIE -->
         <section id="viewShopping" class="item-list">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="font-size:12px;font-weight:700;color:var(--muted);">Espace Liste / Caddie</span>
+            <button type="button" id="btnInviteFriend" class="btn btn-amber">✉️ Inviter un ami</button>
+          </div>
           <div class="card">
             <form id="addShoppingForm" class="form-row">
               <input id="shoppingInput" class="input" type="text" placeholder="Ajouter un produit…" autocomplete="off" />
@@ -1049,6 +1043,32 @@
         </section>
       </main>
     </div>
+
+    <!-- MODALE INVITER UN AMI -->
+    <div id="inviteModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <strong style="font-size:15px;">Inviter un ami</strong>
+            <div style="font-size:12px;color:var(--muted);">Ajoutez autant d’e-mails que vous voulez à cette liste</div>
+          </div>
+          <button type="button" class="btn" data-close="inviteModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="inviteModalError" class="auth-error hidden"></div>
+          <div id="inviteModalInfo" class="auth-info hidden"></div>
+          <form id="modalInviteForm" class="form-row">
+            <input id="modalInviteEmail" class="input" type="email" required placeholder="email@exemple.fr" />
+            <button type="submit" class="btn btn-amber">Inviter</button>
+          </form>
+          <div>
+            <div class="section-title">Invitations envoyées</div>
+            <div id="modalOutgoingList" class="item-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
     <!-- TOAST ANNULER (3s) -->
     <div id="toast" class="toast hidden">
@@ -1419,16 +1439,7 @@
           `).join('');
         }
 
-        if (!outgoingInvites.length) {
-          $('lobbyOutgoingList').innerHTML = '<div style="font-size:12px;color:var(--muted);">Aucune invitation envoyée.</div>';
-        } else {
-          $('lobbyOutgoingList').innerHTML = outgoingInvites.map((inv) => `
-            <div class="summary-row">
-              <span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;">${esc(inv.invited_email)}</span>
-              <span class="tag ${inv.status === 'accepted' ? 'tag-receipt' : (inv.status === 'declined' ? 'tag-none' : 'tag-promo')}">${esc(inv.status)}</span>
-            </div>
-          `).join('');
-        }
+
 
         if (mySpaces.length > 0) {
           $('lobbySpacesBlock').classList.remove('hidden');
@@ -1478,25 +1489,54 @@
         }
       });
 
-      $('lobbyInviteForm').addEventListener('submit', async (e) => {
+      function setInviteModalMessage(type, msg) {
+        $('inviteModalError').classList.toggle('hidden', type !== 'error' || !msg);
+        $('inviteModalInfo').classList.toggle('hidden', type !== 'info' || !msg);
+        if (type === 'error') $('inviteModalError').textContent = msg;
+        if (type === 'info') $('inviteModalInfo').textContent = msg;
+      }
+
+      function renderInviteModalList() {
+        if (!outgoingInvites.length) {
+          $('modalOutgoingList').innerHTML = '<div style="font-size:12px;color:var(--muted);">Aucune invitation envoyée.</div>';
+          return;
+        }
+        $('modalOutgoingList').innerHTML = outgoingInvites.map((inv) => `
+          <div class="summary-row">
+            <span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;">${esc(inv.invited_email)}</span>
+            <span class="tag ${inv.status === 'accepted' ? 'tag-receipt' : (inv.status === 'declined' ? 'tag-none' : 'tag-promo')}">${esc(inv.status)}</span>
+          </div>
+        `).join('');
+      }
+
+      $('btnInviteFriend').addEventListener('click', async () => {
+        setInviteModalMessage(null, '');
+        $('modalInviteEmail').value = '';
+        try {
+          await loadSpacesAndInvites();
+        } catch (_) {}
+        renderInviteModalList();
+        $('inviteModal').classList.remove('hidden');
+      });
+
+      $('modalInviteForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         if (!sb || !currentUser) return;
-        const email = $('lobbyInviteEmail').value.trim().toLowerCase();
+        const email = $('modalInviteEmail').value.trim().toLowerCase();
         if (!email) return;
-        setLobbyMessage(null, '');
+        setInviteModalMessage(null, '');
 
         if (email === (currentUser.email || '').toLowerCase()) {
-          setLobbyMessage('error', 'Tu ne peux pas t’inviter toi-même.');
+          setInviteModalMessage('error', 'Tu ne peux pas t’inviter toi-même.');
           return;
         }
 
         try {
-          // Vérifie si la personne invitée est déjà en train de faire des courses (si la fonction SQL existe)
           const { data: avail, error: availErr } = await sb.rpc('check_invite_availability', {
             target_email: email
           });
           if (!availErr && avail === 'already_shopping') {
-            setLobbyMessage('error', "L'utilisateur que vous essayez d'inviter est déjà dans une salle.");
+            setInviteModalMessage('error', "L'utilisateur que vous essayez d'inviter est déjà dans une salle.");
             return;
           }
 
@@ -1511,12 +1551,12 @@
             }, { onConflict: 'household_id,invited_email' });
           if (insErr) throw insErr;
 
-          $('lobbyInviteEmail').value = '';
+          $('modalInviteEmail').value = '';
           await loadSpacesAndInvites();
-          renderLobby();
-          setLobbyMessage('info', `Invitation envoyée à ${email}.`);
+          renderInviteModalList();
+          setInviteModalMessage('info', `Invitation envoyée à ${email}.`);
         } catch (err) {
-          setLobbyMessage('error', err?.message || 'Impossible d’envoyer l’invitation.');
+          setInviteModalMessage('error', err?.message || 'Impossible d’envoyer l’invitation.');
         }
       });
 
