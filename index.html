@@ -1402,7 +1402,7 @@
           .order('created_at', { ascending: false });
 
         if (activeHouseholdId) {
-          outQuery = outQuery.eq('household_id', activeHouseholdId);
+          outQuery = outQuery.eq('household_id', activeHouseholdId).eq('invited_by', currentUser.id);
         } else {
           outQuery = outQuery.eq('invited_by', currentUser.id);
         }
@@ -1486,6 +1486,7 @@
           await loadSpacesAndInvites();
           renderLobby();
           updateScreenUI();
+          subscribeLobbyInvites();
         } catch (err) {
           setLobbyMessage('error', err?.message || 'Erreur lors du chargement de la salle d’attente.');
         }
@@ -1518,14 +1519,15 @@
       }
 
       function renderInviteModalList() {
-        if (!outgoingInvites.length) {
-          $('modalOutgoingList').innerHTML = '<div style="font-size:12px;color:var(--muted);">Aucune invitation envoyée.</div>';
+        const pendingOrRecent = outgoingInvites.filter((inv) => inv.status === 'pending');
+        if (!pendingOrRecent.length) {
+          $('modalOutgoingList').innerHTML = '<div style="font-size:12px;color:var(--muted);">Aucune invitation en attente.</div>';
           return;
         }
-        $('modalOutgoingList').innerHTML = outgoingInvites.map((inv) => `
+        $('modalOutgoingList').innerHTML = pendingOrRecent.map((inv) => `
           <div class="summary-row">
             <span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;">${esc(inv.invited_email)}</span>
-            <span class="tag ${inv.status === 'accepted' ? 'tag-receipt' : (inv.status === 'declined' ? 'tag-none' : 'tag-promo')}">${esc(inv.status)}</span>
+            <span class="tag tag-promo">${esc(inv.status)}</span>
           </div>
         `).join('');
       }
@@ -1574,8 +1576,8 @@
 
           $('modalInviteEmail').value = '';
           await loadSpacesAndInvites();
-          renderInviteModalList();
-          setInviteModalMessage('info', `Invitation envoyée à ${email}.`);
+          $('inviteModal').classList.add('hidden');
+          showToast(`Invitation envoyée à ${email}`);
         } catch (err) {
           setInviteModalMessage('error', err?.message || 'Impossible d’envoyer l’invitation.');
         }
@@ -1802,11 +1804,16 @@
       }
 
       let pollTimer = null;
+      let lobbyChannel = null;
 
       function stopRealtimeAndPolling() {
         if (realtimeChannel && sb) {
           sb.removeChannel(realtimeChannel);
           realtimeChannel = null;
+        }
+        if (lobbyChannel && sb) {
+          sb.removeChannel(lobbyChannel);
+          lobbyChannel = null;
         }
         if (pollTimer) {
           clearInterval(pollTimer);
@@ -2683,7 +2690,57 @@
       $('compFilter').addEventListener('change', renderComparatorView);
       $('compExcludePromo').addEventListener('change', renderComparatorView);
 
-      async function bootAuth() {
+
+      function subscribeLobbyInvites() {
+        if (!sb || !currentUser) return;
+        if (lobbyChannel) {
+          sb.removeChannel(lobbyChannel);
+          lobbyChannel = null;
+        }
+        const myEmail = (currentUser.email || '').toLowerCase();
+        lobbyChannel = sb.channel('simplyhome-invites-' + currentUser.id)
+          .on('postgres_changes', {
+            event: '*',
+            schema: 'public',
+            table: 'household_invitations'
+          }, async (payload) => {
+            const row = payload.new || payload.old || {};
+            const invitedEmail = String(row.invited_email || '').toLowerCase();
+            if (invitedEmail === myEmail || row.invited_by === currentUser.id) {
+              try {
+                await loadSpacesAndInvites();
+                if (screen === 'lobby') {
+                  renderLobby();
+                  updateScreenUI();
+                  if (payload.eventType === 'INSERT' && invitedEmail === myEmail) {
+                    setLobbyMessage('info', 'Nouvelle invitation reçue en direct.');
+                  }
+                } else if (screen === 'app') {
+                  updateScreenUI();
+                  if (payload.eventType === 'INSERT' && invitedEmail === myEmail) {
+                    showToast('Nouvelle invitation reçue (voir Salle)');
+                  }
+                }
+              } catch (_) {}
+            }
+          })
+          .on('postgres_changes', {
+            event: '*',
+            schema: 'public',
+            table: 'household_members'
+          }, async (payload) => {
+            const row = payload.new || payload.old || {};
+            if (activeHouseholdId && row.household_id === activeHouseholdId) {
+              try {
+                await loadSpacesAndInvites();
+                updateScreenUI();
+              } catch (_) {}
+            }
+          })
+          .subscribe();
+      }
+
+            async function bootAuth() {
         if (!sb) {
           setAuthMessage('error', 'Supabase non configuré dans config.js.');
           screen = 'auth';
