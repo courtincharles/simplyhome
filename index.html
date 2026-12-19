@@ -135,6 +135,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      flex-wrap: wrap;
     }
 
     .brand {
@@ -142,6 +143,7 @@
       align-items: center;
       gap: 10px;
       min-width: 0;
+      flex: 1 1 180px;
     }
 
     .brand-badge {
@@ -171,6 +173,9 @@
       font-weight: 600;
       color: var(--primary-dark);
       margin: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .brand-sub.checkout {
@@ -181,9 +186,9 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      flex-shrink: 0;
       flex-wrap: wrap;
-      justify-content: flex-end;
+      justify-content: flex-start;
+      width: 100%;
     }
 
     .btn {
@@ -883,9 +888,9 @@
         <div class="topbar-row">
           <div class="brand">
             <div class="brand-badge">SH</div>
-            <div style="min-width:0;">
-              <h1 class="brand-title">SimplyHome Courses</h1>
-              <p id="modeSubtitle" class="brand-sub">Mode forcé 1 · Liste / Caddie</p>
+            <div style="min-width:0;flex:1;">
+              <h1 class="brand-title">SimplyHome</h1>
+              <p id="modeSubtitle" class="brand-sub">Mode 1 · Liste / Caddie</p>
             </div>
           </div>
           <div class="nav-actions">
@@ -2145,12 +2150,12 @@
           $('viewComparator').classList.remove('hidden');
           renderComparatorView();
         } else if (state.mode === 'checkout') {
-          $('modeSubtitle').textContent = 'Mode forcé 2 · En caisse / Oublis';
+          $('modeSubtitle').textContent = 'Mode 2 · En caisse / Oublis';
           $('modeSubtitle').className = 'brand-sub checkout';
           $('viewCheckout').classList.remove('hidden');
           renderCheckoutView(remaining, inCart);
         } else {
-          $('modeSubtitle').textContent = 'Mode forcé 1 · Liste / Caddie';
+          $('modeSubtitle').textContent = 'Mode 1 · Liste / Caddie';
           $('modeSubtitle').className = 'brand-sub';
           $('viewShopping').classList.remove('hidden');
           renderShoppingView(remaining, inCart);
