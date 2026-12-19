@@ -52,7 +52,7 @@
       position: relative;
     }
 
-    /* Auth gate */
+    /* Auth gate & Lobby */
     .auth-wrap {
       flex: 1;
       display: flex;
@@ -748,7 +748,7 @@
 
     .empty-box {
       text-align: center;
-      padding: 28px 16px;
+      padding: 20px 14px;
       border: 1px dashed #cbd5e1;
       border-radius: var(--radius);
       background: var(--surface);
@@ -784,7 +784,7 @@
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--muted);
-      margin-bottom: 4px;
+      margin-bottom: 6px;
     }
 
     .space-row {
@@ -807,7 +807,7 @@
 </head>
 <body>
   <div id="app" class="app">
-    <!-- ÉCRAN CONNEXION / INSCRIPTION -->
+    <!-- ÉCRAN 1 : CONNEXION / INSCRIPTION -->
     <div id="authGate" class="auth-wrap">
       <div class="auth-card">
         <div class="brand">
@@ -836,7 +836,53 @@
       </div>
     </div>
 
-    <!-- APPLICATION PRINCIPALE -->
+    <!-- ÉCRAN 2 : SALLE D'ATTENTE (OBLIGATOIRE APRÈS CONNEXION) -->
+    <div id="lobbyGate" class="auth-wrap hidden">
+      <div class="auth-card">
+        <div class="topbar-row">
+          <div class="brand">
+            <div class="brand-badge">SH</div>
+            <div style="min-width:0;">
+              <h1 class="brand-title">Salle d’attente</h1>
+              <p id="lobbyEmailLabel" class="brand-sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></p>
+            </div>
+          </div>
+          <button type="button" id="btnLobbySignOut" class="btn">Sortir</button>
+        </div>
+
+        <div id="lobbyError" class="auth-error hidden"></div>
+        <div id="lobbyInfo" class="auth-info hidden"></div>
+
+        <!-- Invitations reçues -->
+        <div>
+          <div class="section-title">Invitations reçues</div>
+          <div id="lobbyIncomingList" class="item-list"></div>
+        </div>
+
+        <!-- Inviter quelqu'un -->
+        <div class="card" style="padding:12px;">
+          <div class="section-title">Inviter à ma liste (illimité)</div>
+          <form id="lobbyInviteForm" class="form-row">
+            <input id="lobbyInviteEmail" class="input" type="email" required placeholder="email@exemple.fr" />
+            <button type="submit" class="btn btn-amber">Inviter</button>
+          </form>
+          <div id="lobbyOutgoingList" class="item-list" style="margin-top:8px;"></div>
+        </div>
+
+        <!-- Démarrer seul -->
+        <button type="button" id="btnStartSolo" class="btn btn-primary" style="padding:13px;font-size:14px;">
+          🚀 Commencer seul / Ouvrir ma liste
+        </button>
+
+        <!-- Espaces existants -->
+        <div id="lobbySpacesBlock" class="hidden">
+          <div class="section-title">Ou rejoindre un de mes espaces</div>
+          <div id="lobbySpacesList" class="item-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ÉCRAN 3 : APPLICATION PRINCIPALE -->
     <div id="appShell" class="hidden" style="display:flex;flex-direction:column;flex:1;">
       <header class="topbar">
         <div class="topbar-row">
@@ -849,7 +895,7 @@
           </div>
           <div class="nav-actions">
             <button type="button" class="btn" id="btnOpenSpaces">
-              <span>Espaces</span>
+              <span>Salle</span>
               <span id="inviteBadge" class="invite-dot hidden">0</span>
             </button>
             <button type="button" class="btn" data-view="prices">Prix</button>
@@ -1010,52 +1056,6 @@
       <button type="button" id="btnToastUndo" class="toast-btn">Annuler</button>
     </div>
 
-    <!-- MODALE ESPACES & SALLE D'ATTENTE -->
-    <div id="spacesModal" class="modal-backdrop hidden">
-      <div class="modal-card">
-        <div class="modal-header">
-          <div>
-            <strong style="font-size:15px;">Espaces & Invitations</strong>
-            <div style="font-size:12px;color:var(--muted);">Salle d'attente, création et partage</div>
-          </div>
-          <button type="button" class="btn" data-close="spacesModal">✕</button>
-        </div>
-        <div class="modal-body">
-          <div id="spacesStatusMsg" class="auth-info hidden"></div>
-
-          <div>
-            <div class="section-title">Salle d'attente (invitations reçues)</div>
-            <div id="incomingInvitesList" class="item-list"></div>
-          </div>
-
-          <div>
-            <div class="section-title">Mes espaces</div>
-            <div id="mySpacesList" class="item-list"></div>
-          </div>
-
-          <div class="card" style="padding:10px;">
-            <div class="section-title">Créer un nouvel espace privé</div>
-            <form id="createSpaceForm" class="form-row">
-              <input id="newSpaceName" class="input" type="text" placeholder="Ex: Courses perso, Famille…" required />
-              <button type="submit" class="btn btn-primary">Créer</button>
-            </form>
-          </div>
-
-          <div class="card" style="padding:10px;">
-            <div class="section-title">Inviter dans l'espace actif</div>
-            <form id="inviteMemberForm" class="form-row">
-              <input id="inviteEmailInput" class="input" type="email" placeholder="email@exemple.fr" required />
-              <button type="submit" class="btn btn-amber">Inviter</button>
-            </form>
-            <div id="outgoingInvitesList" class="item-list" style="margin-top:8px;"></div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn" style="flex:1;" data-close="spacesModal">Fermer</button>
-        </div>
-      </div>
-    </div>
-
     <!-- MODALE RENOMMAGE / PRÉCISION -->
     <div id="renameModal" class="modal-backdrop hidden">
       <div class="modal-card">
@@ -1125,12 +1125,12 @@
       const STORAGE_KEY = 'simplyhome_courses_v4_3';
       const TOLERANCE = 0.05;
 
-      // --- INTÉGRATION SUPABASE ---
       const cfg = window.SIMPLYHOME_CONFIG || {};
       const hasSupabase = Boolean(window.supabase && cfg.supabaseUrl && cfg.supabasePublishableKey);
       const sb = hasSupabase ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabasePublishableKey) : null;
 
       let currentUser = null;
+      let screen = 'auth'; // 'auth' | 'lobby' | 'app'
       let activeHouseholdId = null;
       let activeHouseholdName = 'Mon espace';
       let mySpaces = [];
@@ -1184,10 +1184,6 @@
       let renameTargetId = null;
       let receiptDraft = [];
 
-      function spaceStorageKey(userId) {
-        return `simplyhome_active_space_${userId || 'anon'}`;
-      }
-
       function loadState() {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
@@ -1211,12 +1207,22 @@
         if (type === 'info') $('authInfo').textContent = msg;
       }
 
-      function updateAuthGateUI() {
-        const loggedIn = Boolean(currentUser);
-        $('authGate').classList.toggle('hidden', loggedIn);
-        $('appShell').classList.toggle('hidden', !loggedIn);
+      function setLobbyMessage(type, msg) {
+        $('lobbyError').classList.toggle('hidden', type !== 'error' || !msg);
+        $('lobbyInfo').classList.toggle('hidden', type !== 'info' || !msg);
+        if (type === 'error') $('lobbyError').textContent = msg;
+        if (type === 'info') $('lobbyInfo').textContent = msg;
+      }
+
+      function updateScreenUI() {
+        $('authGate').classList.toggle('hidden', screen !== 'auth');
+        $('lobbyGate').classList.toggle('hidden', screen !== 'lobby');
+        $('appShell').classList.toggle('hidden', screen !== 'app');
+
         $('userEmailLabel').textContent = currentUser?.email || '';
+        $('lobbyEmailLabel').textContent = currentUser?.email || '';
         $('spaceNameLabel').textContent = activeHouseholdName || 'Mon espace';
+
         const badge = $('inviteBadge');
         if (incomingInvites.length > 0) {
           badge.textContent = String(incomingInvites.length);
@@ -1274,7 +1280,7 @@
         }
       });
 
-      $('btnSignOut').addEventListener('click', async () => {
+      async function doSignOut() {
         if (realtimeChannel && sb) {
           await sb.removeChannel(realtimeChannel);
           realtimeChannel = null;
@@ -1286,14 +1292,19 @@
         incomingInvites = [];
         outgoingInvites = [];
         supaReady = false;
+        screen = 'auth';
         if (sb) await sb.auth.signOut();
-      });
+        updateScreenUI();
+      }
 
-      // --- ESPACES & SALLE D'ATTENTE (SUPABASE) ---
+      $('btnSignOut').addEventListener('click', doSignOut);
+      $('btnLobbySignOut').addEventListener('click', doSignOut);
+
+      // --- SALLE D'ATTENTE & ESPACES ---
       async function loadSpacesAndInvites() {
         if (!sb || !currentUser) return;
 
-        // 1. Espaces où l'utilisateur est membre
+        // 1. Espaces où l'utilisateur est déjà membre
         const { data: members, error: memErr } = await sb
           .from('household_members')
           .select('household_id, role')
@@ -1316,7 +1327,7 @@
           mySpaces = [];
         }
 
-        // 2. Invitations reçues (salle d'attente)
+        // 2. Invitations reçues (en attente)
         const userEmail = (currentUser.email || '').toLowerCase();
         const { data: inc } = await sb
           .from('household_invitations')
@@ -1335,17 +1346,19 @@
           householdName: incNames.get(i.household_id) || 'Espace partagé'
         }));
 
-        // 3. Invitations envoyées pour l'espace actif
+        // 3. Invitations envoyées pour l'espace actif (ou par moi)
+        let outQuery = sb
+          .from('household_invitations')
+          .select('id, household_id, invited_email, status, created_at')
+          .order('created_at', { ascending: false });
+
         if (activeHouseholdId) {
-          const { data: out } = await sb
-            .from('household_invitations')
-            .select('id, invited_email, status, created_at')
-            .eq('household_id', activeHouseholdId)
-            .order('created_at', { ascending: false });
-          outgoingInvites = out || [];
+          outQuery = outQuery.eq('household_id', activeHouseholdId);
         } else {
-          outgoingInvites = [];
+          outQuery = outQuery.eq('invited_by', currentUser.id);
         }
+        const { data: out } = await outQuery;
+        outgoingInvites = out || [];
       }
 
       async function createPersonalSpace(name) {
@@ -1365,48 +1378,190 @@
         return hh;
       }
 
-      async function resolveHouseholdId() {
-        await loadSpacesAndInvites();
-        const savedId = localStorage.getItem(spaceStorageKey(currentUser.id));
-        if (savedId && mySpaces.some((s) => s.id === savedId)) {
-          return savedId;
-        }
+      async function ensureActiveSpaceForInvite() {
+        if (activeHouseholdId) return activeHouseholdId;
         if (mySpaces.length > 0) {
-          return mySpaces[0].id;
+          activeHouseholdId = mySpaces[0].id;
+          activeHouseholdName = mySpaces[0].name;
+          return activeHouseholdId;
         }
-        // Aucun espace lié : création automatique d'un espace privé à soi
         const prefix = (currentUser.email || 'Moi').split('@')[0];
         const created = await createPersonalSpace(`Courses de ${prefix}`);
+        activeHouseholdId = created.id;
+        activeHouseholdName = created.name;
         await loadSpacesAndInvites();
-        return created.id;
+        return activeHouseholdId;
       }
 
-      async function switchSpace(householdId) {
+      function renderLobby() {
+        if (!incomingInvites.length) {
+          $('lobbyIncomingList').innerHTML = '<div class="empty-box">Aucune invitation reçue pour le moment.</div>';
+        } else {
+          $('lobbyIncomingList').innerHTML = incomingInvites.map((inv) => `
+            <div class="space-row">
+              <div style="min-width:0;">
+                <strong>${esc(inv.householdName)}</strong>
+                <div style="font-size:11px;color:var(--muted);">Pour ${esc(inv.invited_email)}</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0;">
+                <button type="button" class="btn btn-primary" data-accept-inv="${esc(inv.id)}">Accepter</button>
+                <button type="button" class="btn" data-decline-inv="${esc(inv.id)}">Refuser</button>
+              </div>
+            </div>
+          `).join('');
+        }
+
+        if (!outgoingInvites.length) {
+          $('lobbyOutgoingList').innerHTML = '<div style="font-size:12px;color:var(--muted);">Aucune invitation envoyée.</div>';
+        } else {
+          $('lobbyOutgoingList').innerHTML = outgoingInvites.map((inv) => `
+            <div class="summary-row">
+              <span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;">${esc(inv.invited_email)}</span>
+              <span class="tag ${inv.status === 'accepted' ? 'tag-receipt' : (inv.status === 'declined' ? 'tag-none' : 'tag-promo')}">${esc(inv.status)}</span>
+            </div>
+          `).join('');
+        }
+
+        if (mySpaces.length > 0) {
+          $('lobbySpacesBlock').classList.remove('hidden');
+          $('lobbySpacesList').innerHTML = mySpaces.map((sp) => `
+            <div class="space-row ${sp.id === activeHouseholdId ? 'active' : ''}">
+              <div style="min-width:0;">
+                <strong>${esc(sp.name)}</strong>
+                <div style="font-size:11px;color:var(--muted);">${esc(sp.role)}</div>
+              </div>
+              <button type="button" class="btn btn-primary" data-enter-space="${esc(sp.id)}">Ouvrir</button>
+            </div>
+          `).join('');
+        } else {
+          $('lobbySpacesBlock').classList.add('hidden');
+        }
+      }
+
+      async function enterLobby() {
+        screen = 'lobby';
+        setLobbyMessage(null, '');
+        updateScreenUI();
+        try {
+          await loadSpacesAndInvites();
+          renderLobby();
+          updateScreenUI();
+        } catch (err) {
+          setLobbyMessage('error', err?.message || 'Erreur lors du chargement de la salle d’attente.');
+        }
+      }
+
+      async function enterSpace(householdId) {
         if (!householdId) return;
-        localStorage.setItem(spaceStorageKey(currentUser.id), householdId);
-        supaSessionId = null;
-        supaReady = false;
+        activeHouseholdId = householdId;
+        screen = 'app';
         await supaInit(householdId);
-        renderSpacesModal();
       }
 
-      async function supaInit(forcedHouseholdId = null) {
-        if (!sb || !currentUser) {
-          updateAuthGateUI();
+      $('btnOpenSpaces').addEventListener('click', enterLobby);
+
+      $('btnStartSolo').addEventListener('click', async () => {
+        setLobbyMessage(null, '');
+        try {
+          const hhId = await ensureActiveSpaceForInvite();
+          await enterSpace(hhId);
+        } catch (err) {
+          setLobbyMessage('error', err?.message || 'Impossible d’ouvrir la liste.');
+        }
+      });
+
+      $('lobbyInviteForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!sb || !currentUser) return;
+        const email = $('lobbyInviteEmail').value.trim().toLowerCase();
+        if (!email) return;
+        setLobbyMessage(null, '');
+
+        if (email === (currentUser.email || '').toLowerCase()) {
+          setLobbyMessage('error', 'Tu ne peux pas t’inviter toi-même.');
           return;
         }
-        updateAuthGateUI();
+
         try {
-          if (forcedHouseholdId) {
-            await loadSpacesAndInvites();
-            activeHouseholdId = forcedHouseholdId;
-          } else {
-            activeHouseholdId = await resolveHouseholdId();
+          // Vérifie si la personne invitée est déjà en train de faire des courses (si la fonction SQL existe)
+          const { data: avail, error: availErr } = await sb.rpc('check_invite_availability', {
+            target_email: email
+          });
+          if (!availErr && avail === 'already_shopping') {
+            setLobbyMessage('error', "L'utilisateur que vous essayez d'inviter est déjà dans une salle.");
+            return;
           }
 
+          const hhId = await ensureActiveSpaceForInvite();
+          const { error: insErr } = await sb
+            .from('household_invitations')
+            .upsert({
+              household_id: hhId,
+              invited_email: email,
+              invited_by: currentUser.id,
+              status: 'pending'
+            }, { onConflict: 'household_id,invited_email' });
+          if (insErr) throw insErr;
+
+          $('lobbyInviteEmail').value = '';
+          await loadSpacesAndInvites();
+          renderLobby();
+          setLobbyMessage('info', `Invitation envoyée à ${email}.`);
+        } catch (err) {
+          setLobbyMessage('error', err?.message || 'Impossible d’envoyer l’invitation.');
+        }
+      });
+
+      $('lobbyGate').addEventListener('click', async (e) => {
+        const enterBtn = e.target.closest('[data-enter-space]');
+        if (enterBtn) {
+          await enterSpace(enterBtn.dataset.enterSpace);
+          return;
+        }
+        const acceptBtn = e.target.closest('[data-accept-inv]');
+        if (acceptBtn) {
+          setLobbyMessage(null, '');
+          try {
+            const { data: hhId, error } = await sb.rpc('accept_household_invitation', {
+              inv_id: acceptBtn.dataset.acceptInv
+            });
+            if (error) throw error;
+            await enterSpace(hhId);
+          } catch (err) {
+            setLobbyMessage('error', err?.message || 'Impossible d’accepter l’invitation.');
+          }
+          return;
+        }
+        const declineBtn = e.target.closest('[data-decline-inv]');
+        if (declineBtn) {
+          setLobbyMessage(null, '');
+          try {
+            const { error } = await sb
+              .from('household_invitations')
+              .update({ status: 'declined' })
+              .eq('id', declineBtn.dataset.declineInv);
+            if (error) throw error;
+            await loadSpacesAndInvites();
+            renderLobby();
+            updateScreenUI();
+            setLobbyMessage('info', 'Invitation refusée.');
+          } catch (err) {
+            setLobbyMessage('error', err?.message || 'Impossible de refuser l’invitation.');
+          }
+        }
+      });
+
+      // --- SUPABASE INIT DANS UN ESPACE ---
+      async function supaInit(householdId) {
+        if (!sb || !currentUser || !householdId) {
+          updateScreenUI();
+          return;
+        }
+        try {
+          await loadSpacesAndInvites();
+          activeHouseholdId = householdId;
           const currentSpace = mySpaces.find((s) => s.id === activeHouseholdId);
           activeHouseholdName = currentSpace?.name || 'Espace';
-          localStorage.setItem(spaceStorageKey(currentUser.id), activeHouseholdId);
 
           const { data: existing, error: selErr } = await sb
             .from('shopping_sessions')
@@ -1441,7 +1596,7 @@
           }
 
           supaReady = true;
-          await Promise.all([supaPullItems(), supaPullObservations(), loadSpacesAndInvites()]);
+          await Promise.all([supaPullItems(), supaPullObservations()]);
           supaSubscribe();
           saveState();
           render();
@@ -1789,8 +1944,8 @@
       }
 
       function render() {
-        updateAuthGateUI();
-        if (!currentUser) return;
+        updateScreenUI();
+        if (screen !== 'app') return;
 
         const remaining = state.items.filter((i) => !i.inCart);
         const inCart = state.items.filter((i) => i.inCart);
@@ -1843,150 +1998,6 @@
 
         triggerShakeIfNeeded();
       }
-
-      function renderSpacesModal() {
-        if (!incomingInvites.length) {
-          $('incomingInvitesList').innerHTML = '<div class="empty-box" style="padding:12px;">Aucune invitation en attente.</div>';
-        } else {
-          $('incomingInvitesList').innerHTML = incomingInvites.map((inv) => `
-            <div class="space-row">
-              <div style="min-width:0;">
-                <strong>${esc(inv.householdName)}</strong>
-                <div style="font-size:11px;color:var(--muted);">Invitation pour ${esc(inv.invited_email)}</div>
-              </div>
-              <div style="display:flex;gap:6px;flex-shrink:0;">
-                <button type="button" class="btn btn-primary" data-accept-inv="${esc(inv.id)}">Accepter</button>
-                <button type="button" class="btn" data-decline-inv="${esc(inv.id)}">Refuser</button>
-              </div>
-            </div>
-          `).join('');
-        }
-
-        if (!mySpaces.length) {
-          $('mySpacesList').innerHTML = '<div class="empty-box" style="padding:12px;">Aucun espace.</div>';
-        } else {
-          $('mySpacesList').innerHTML = mySpaces.map((sp) => `
-            <div class="space-row ${sp.id === activeHouseholdId ? 'active' : ''}">
-              <div style="min-width:0;">
-                <strong>${esc(sp.name)}</strong>
-                <div style="font-size:11px;color:var(--muted);">${esc(sp.role)}${sp.id === activeHouseholdId ? ' · Actif' : ''}</div>
-              </div>
-              ${sp.id === activeHouseholdId
-                ? '<span class="tag tag-receipt">Actif</span>'
-                : `<button type="button" class="btn" data-switch-space="${esc(sp.id)}">Ouvrir</button>`}
-            </div>
-          `).join('');
-        }
-
-        if (!outgoingInvites.length) {
-          $('outgoingInvitesList').innerHTML = '<div style="font-size:12px;color:var(--muted);">Aucune invitation envoyée pour cet espace.</div>';
-        } else {
-          $('outgoingInvitesList').innerHTML = outgoingInvites.map((inv) => `
-            <div class="summary-row">
-              <span style="font-weight:600;">${esc(inv.invited_email)}</span>
-              <span class="tag ${inv.status === 'accepted' ? 'tag-receipt' : (inv.status === 'declined' ? 'tag-none' : 'tag-promo')}">${esc(inv.status)}</span>
-            </div>
-          `).join('');
-        }
-      }
-
-      function setSpacesMsg(msg) {
-        const el = $('spacesStatusMsg');
-        if (!msg) {
-          el.classList.add('hidden');
-          el.textContent = '';
-        } else {
-          el.textContent = msg;
-          el.classList.remove('hidden');
-        }
-      }
-
-      $('btnOpenSpaces').addEventListener('click', async () => {
-        setSpacesMsg('');
-        $('spacesModal').classList.remove('hidden');
-        try {
-          await loadSpacesAndInvites();
-          renderSpacesModal();
-        } catch (err) {
-          setSpacesMsg(err?.message || 'Erreur chargement des espaces.');
-        }
-      });
-
-      $('createSpaceForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (!sb || !currentUser) return;
-        const name = $('newSpaceName').value.trim();
-        if (!name) return;
-        try {
-          const hh = await createPersonalSpace(name);
-          $('newSpaceName').value = '';
-          await switchSpace(hh.id);
-          setSpacesMsg(`Espace « ${hh.name} » créé et activé.`);
-        } catch (err) {
-          setSpacesMsg(err?.message || 'Impossible de créer l’espace.');
-        }
-      });
-
-      $('inviteMemberForm').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (!sb || !currentUser || !activeHouseholdId) return;
-        const email = $('inviteEmailInput').value.trim().toLowerCase();
-        if (!email) return;
-        try {
-          const { error } = await sb.from('household_invitations').upsert({
-            household_id: activeHouseholdId,
-            invited_email: email,
-            invited_by: currentUser.id,
-            status: 'pending'
-          }, { onConflict: 'household_id,invited_email' });
-          if (error) throw error;
-          $('inviteEmailInput').value = '';
-          await loadSpacesAndInvites();
-          renderSpacesModal();
-          setSpacesMsg(`Invitation envoyée à ${email} (visible dans sa salle d'attente).`);
-        } catch (err) {
-          setSpacesMsg(err?.message || 'Impossible d’envoyer l’invitation.');
-        }
-      });
-
-      $('spacesModal').addEventListener('click', async (e) => {
-        const switchBtn = e.target.closest('[data-switch-space]');
-        if (switchBtn) {
-          await switchSpace(switchBtn.dataset.switchSpace);
-          setSpacesMsg('Espace changé.');
-          return;
-        }
-        const acceptBtn = e.target.closest('[data-accept-inv]');
-        if (acceptBtn) {
-          try {
-            const { data: hhId, error } = await sb.rpc('accept_household_invitation', {
-              inv_id: acceptBtn.dataset.acceptInv
-            });
-            if (error) throw error;
-            await switchSpace(hhId);
-            setSpacesMsg('Invitation acceptée, tu as rejoint l’espace.');
-          } catch (err) {
-            setSpacesMsg(err?.message || 'Erreur lors de l’acceptation.');
-          }
-          return;
-        }
-        const declineBtn = e.target.closest('[data-decline-inv]');
-        if (declineBtn) {
-          try {
-            const { error } = await sb
-              .from('household_invitations')
-              .update({ status: 'declined' })
-              .eq('id', declineBtn.dataset.declineInv);
-            if (error) throw error;
-            await loadSpacesAndInvites();
-            renderSpacesModal();
-            updateAuthGateUI();
-            setSpacesMsg('Invitation refusée.');
-          } catch (err) {
-            setSpacesMsg(err?.message || 'Erreur lors du refus.');
-          }
-        }
-      });
 
       function renderShoppingView(remaining, inCart) {
         $('badgeListe').textContent = remaining.length;
@@ -2158,7 +2169,6 @@
         }).join('');
       }
 
-      // Sélecteur d'enseigne en haut
       $('storeSelect').addEventListener('change', (e) => {
         state.store = e.target.value;
         supaUpdateSession({ store_name: state.store });
@@ -2166,7 +2176,6 @@
         render();
       });
 
-      // Suggestions recherche
       $('shoppingInput').addEventListener('input', (e) => {
         const q = e.target.value.trim().toLowerCase();
         if (!q) {
@@ -2238,7 +2247,6 @@
         $('checkoutNoteInput').value = '';
       });
 
-      // Délégation actions Liste / Caddie / Checkout
       $('main').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-action]');
         if (!btn) return;
@@ -2266,7 +2274,6 @@
         render();
       });
 
-      // Navigation
       document.querySelectorAll('[data-view]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const target = btn.dataset.view;
@@ -2303,7 +2310,6 @@
         $('toast').classList.add('hidden');
       });
 
-      // Modale Renommage
       function openRenameModal(id) {
         const item = state.items.find((i) => i.id === id);
         if (!item) return;
@@ -2363,7 +2369,6 @@
         render();
       });
 
-      // Modale Ticket & Réconciliation 3 cas
       function buildReceiptDraft() {
         const inCart = state.items.filter((i) => i.inCart);
         receiptDraft = inCart.map((item, idx) => {
@@ -2554,27 +2559,30 @@
       async function bootAuth() {
         if (!sb) {
           setAuthMessage('error', 'Supabase non configuré dans config.js.');
-          updateAuthGateUI();
+          screen = 'auth';
+          updateScreenUI();
           return;
         }
         const { data } = await sb.auth.getSession();
         currentUser = data?.session?.user || null;
         if (currentUser) {
-          await supaInit();
+          await enterLobby();
         } else {
-          updateAuthGateUI();
+          screen = 'auth';
+          updateScreenUI();
         }
 
         sb.auth.onAuthStateChange(async (_event, session) => {
           currentUser = session?.user || null;
           if (currentUser) {
-            await supaInit();
+            await enterLobby();
           } else {
             supaSessionId = null;
             activeHouseholdId = null;
             activeHouseholdName = 'Mon espace';
             supaReady = false;
-            updateAuthGateUI();
+            screen = 'auth';
+            updateScreenUI();
           }
         });
       }
