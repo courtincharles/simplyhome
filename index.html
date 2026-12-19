@@ -52,6 +52,73 @@
       position: relative;
     }
 
+    /* Auth gate */
+    .auth-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 14px;
+    }
+
+    .auth-card {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #e2e8f0;
+      padding: 4px;
+      border-radius: 12px;
+    }
+
+    .auth-tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 800;
+      font-size: 13px;
+      padding: 9px;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+
+    .auth-tab.active {
+      background: var(--surface);
+      color: var(--primary-dark);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    }
+
+    .auth-error {
+      background: var(--danger-soft);
+      border: 1px solid #fca5a5;
+      color: var(--danger);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .auth-info {
+      background: var(--primary-soft);
+      border: 1px solid #a7f3d0;
+      color: var(--primary-dark);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
     /* Header */
     .topbar {
       position: sticky;
@@ -685,154 +752,188 @@
 </head>
 <body>
   <div id="app" class="app">
-    <header class="topbar">
-      <div class="topbar-row">
+    <!-- ÉCRAN CONNEXION / INSCRIPTION -->
+    <div id="authGate" class="auth-wrap">
+      <div class="auth-card">
         <div class="brand">
           <div class="brand-badge">SH</div>
-          <div style="min-width:0;">
+          <div>
             <h1 class="brand-title">SimplyHome Courses</h1>
-            <p id="modeSubtitle" class="brand-sub">Mode forcé 1 · Liste / Caddie</p>
+            <p class="brand-sub">Connexion foyer partagé</p>
           </div>
         </div>
-        <div class="nav-actions">
-          <button type="button" class="btn" data-view="prices">Prix</button>
-          <button type="button" class="btn" data-view="comparator">Comparateur</button>
+
+        <div class="auth-tabs">
+          <button type="button" id="tabAuthLogin" class="auth-tab active">Connexion</button>
+          <button type="button" id="tabAuthSignup" class="auth-tab">Inscription</button>
         </div>
+
+        <div id="authError" class="auth-error hidden"></div>
+        <div id="authInfo" class="auth-info hidden"></div>
+
+        <form id="authForm" class="item-list">
+          <input id="authEmail" class="input" type="email" required placeholder="Adresse e-mail" autocomplete="email" />
+          <input id="authPassword" class="input" type="password" required minlength="6" placeholder="Mot de passe (6 caractères min.)" autocomplete="current-password" />
+          <button type="submit" id="btnAuthSubmit" class="btn btn-primary" style="padding:12px;font-size:14px;">
+            Se connecter
+          </button>
+        </form>
       </div>
+    </div>
 
-      <div class="status-strip">
-        <span id="progressText" style="font-weight:700;color:var(--text);">0 / 0 dans le caddie</span>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <span id="storeLabel" style="font-weight:700;">Leclerc</span>
-          <button type="button" id="btnToggleOffline" class="sync-pill">
-            <span class="dot"></span>
-            <span id="syncLabel">Connexion...</span>
-          </button>
-        </div>
-      </div>
-    </header>
-
-    <main id="main" class="main">
-      <!-- MODE FORCÉ 1 : LISTE / CADDIE -->
-      <section id="viewShopping" class="item-list">
-        <div class="card">
-          <form id="addShoppingForm" class="form-row">
-            <input id="shoppingInput" class="input" type="text" placeholder="Ajouter un produit…" autocomplete="off" />
-            <button type="submit" class="btn btn-primary" style="padding:0 16px;font-size:16px;">+</button>
-          </form>
-          <div id="suggestionsBox" class="suggestions hidden"></div>
-          <div class="chips-label">Catalogue évolutif (parent + variantes)</div>
-          <div id="catalogChips" class="chips"></div>
-        </div>
-
-        <div class="tabs">
-          <button type="button" id="tabListe" class="tab-btn active">
-            <span>Liste</span>
-            <span id="badgeListe" class="count-pill">0</span>
-          </button>
-          <button type="button" id="tabCaddie" class="tab-btn">
-            <span>Caddie</span>
-            <span id="badgeCaddie" class="count-pill">0</span>
-          </button>
-        </div>
-
-        <div id="shoppingItems" class="item-list"></div>
-
-        <button type="button" id="btnGoCheckout" class="btn btn-amber" style="padding:12px;font-size:14px;">
-          🧾 Passer en mode « En caisse / Oublis »
-        </button>
-      </section>
-
-      <!-- MODE FORCÉ 2 : EN CAISSE / OUBLIS -->
-      <section id="viewCheckout" class="item-list hidden">
-        <div id="checkoutShakeTarget" class="item-list">
-          <div id="alertBanner" class="alert-banner hidden">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <strong style="color:var(--danger);font-size:13px;text-transform:uppercase;">
-                ⚠️ Oubli en caisse (<span id="alertCount">0</span>)
-              </strong>
-              <button type="button" id="btnAckAlert" class="btn" style="padding:5px 9px;font-size:11px;">Vu</button>
+    <!-- APPLICATION PRINCIPALE -->
+    <div id="appShell" class="hidden" style="display:flex;flex-direction:column;flex:1;">
+      <header class="topbar">
+        <div class="topbar-row">
+          <div class="brand">
+            <div class="brand-badge">SH</div>
+            <div style="min-width:0;">
+              <h1 class="brand-title">SimplyHome Courses</h1>
+              <p id="modeSubtitle" class="brand-sub">Mode forcé 1 · Liste / Caddie</p>
             </div>
-            <div id="alertText" style="font-size:13px;font-weight:700;color:#7f1d1d;"></div>
-            <button type="button" id="btnLeaveQueueAlert" class="btn btn-danger" style="padding:11px;">
-              ← Quitter la file & reprendre les courses
+          </div>
+          <div class="nav-actions">
+            <button type="button" class="btn" data-view="prices">Prix</button>
+            <button type="button" class="btn" data-view="comparator">Comparateur</button>
+            <button type="button" class="btn" id="btnSignOut" title="Déconnexion">Sortir</button>
+          </div>
+        </div>
+
+        <div class="status-strip">
+          <span id="progressText" style="font-weight:700;color:var(--text);">0 / 0 dans le caddie</span>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span id="userEmailLabel" style="font-weight:600;"></span>
+            <span id="storeLabel" style="font-weight:700;">Leclerc</span>
+            <button type="button" id="btnToggleOffline" class="sync-pill">
+              <span class="dot"></span>
+              <span id="syncLabel">Connexion...</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main id="main" class="main">
+        <!-- MODE FORCÉ 1 : LISTE / CADDIE -->
+        <section id="viewShopping" class="item-list">
+          <div class="card">
+            <form id="addShoppingForm" class="form-row">
+              <input id="shoppingInput" class="input" type="text" placeholder="Ajouter un produit…" autocomplete="off" />
+              <button type="submit" class="btn btn-primary" style="padding:0 16px;font-size:16px;">+</button>
+            </form>
+            <div id="suggestionsBox" class="suggestions hidden"></div>
+            <div class="chips-label">Catalogue évolutif (parent + variantes)</div>
+            <div id="catalogChips" class="chips"></div>
+          </div>
+
+          <div class="tabs">
+            <button type="button" id="tabListe" class="tab-btn active">
+              <span>Liste</span>
+              <span id="badgeListe" class="count-pill">0</span>
+            </button>
+            <button type="button" id="tabCaddie" class="tab-btn">
+              <span>Caddie</span>
+              <span id="badgeCaddie" class="count-pill">0</span>
             </button>
           </div>
 
-          <div class="checkout-hero">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <div>
-                <div style="font-size:11px;text-transform:uppercase;opacity:0.9;font-weight:700;">Statut partagé</div>
-                <div style="font-size:20px;font-weight:800;">En caisse / File d’attente</div>
+          <div id="shoppingItems" class="item-list"></div>
+
+          <button type="button" id="btnGoCheckout" class="btn btn-amber" style="padding:12px;font-size:14px;">
+            🧾 Passer en mode « En caisse / Oublis »
+          </button>
+        </section>
+
+        <!-- MODE FORCÉ 2 : EN CAISSE / OUBLIS -->
+        <section id="viewCheckout" class="item-list hidden">
+          <div id="checkoutShakeTarget" class="item-list">
+            <div id="alertBanner" class="alert-banner hidden">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <strong style="color:var(--danger);font-size:13px;text-transform:uppercase;">
+                  ⚠️ Oubli en caisse (<span id="alertCount">0</span>)
+                </strong>
+                <button type="button" id="btnAckAlert" class="btn" style="padding:5px 9px;font-size:11px;">Vu</button>
               </div>
-              <div style="font-size:28px;">🛒</div>
+              <div id="alertText" style="font-size:13px;font-weight:700;color:#7f1d1d;"></div>
+              <button type="button" id="btnLeaveQueueAlert" class="btn btn-danger" style="padding:11px;">
+                ← Quitter la file & reprendre les courses
+              </button>
             </div>
-            <div class="checkout-hero-stats">
-              <span id="checkoutCountText">0 article</span>
-              <span id="checkoutTotalText">~0,00 €</span>
+
+            <div class="checkout-hero">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                  <div style="font-size:11px;text-transform:uppercase;opacity:0.9;font-weight:700;">Statut partagé</div>
+                  <div style="font-size:20px;font-weight:800;">En caisse / File d’attente</div>
+                </div>
+                <div style="font-size:28px;">🛒</div>
+              </div>
+              <div class="checkout-hero-stats">
+                <span id="checkoutCountText">0 article</span>
+                <span id="checkoutTotalText">~0,00 €</span>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="card">
-          <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--amber);margin-bottom:8px;">
-            Ajouter un oubli urgent (déclenche le shake)
+          <div class="card">
+            <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--amber);margin-bottom:8px;">
+              Ajouter un oubli urgent (déclenche le shake)
+            </div>
+            <form id="addCheckoutForm" class="form-row" style="flex-wrap:wrap;">
+              <input id="checkoutInput" class="input" style="flex:1 1 180px;" type="text" placeholder="Produit oublié…" autocomplete="off" />
+              <input id="checkoutNoteInput" class="input" style="flex:1 1 120px;" type="text" placeholder="Marque / note (opt.)" autocomplete="off" />
+              <button type="submit" class="btn btn-amber">Alerter</button>
+            </form>
           </div>
-          <form id="addCheckoutForm" class="form-row" style="flex-wrap:wrap;">
-            <input id="checkoutInput" class="input" style="flex:1 1 180px;" type="text" placeholder="Produit oublié…" autocomplete="off" />
-            <input id="checkoutNoteInput" class="input" style="flex:1 1 120px;" type="text" placeholder="Marque / note (opt.)" autocomplete="off" />
-            <button type="submit" class="btn btn-amber">Alerter</button>
-          </form>
-        </div>
 
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <strong style="font-size:12px;text-transform:uppercase;color:var(--muted);">Récapitulatif Caddie</strong>
-            <button type="button" id="btnLeaveQueue" class="btn" style="padding:5px 9px;font-size:11px;">Quitter la file</button>
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong style="font-size:12px;text-transform:uppercase;color:var(--muted);">Récapitulatif Caddie</strong>
+              <button type="button" id="btnLeaveQueue" class="btn" style="padding:5px 9px;font-size:11px;">Quitter la file</button>
+            </div>
+            <div id="checkoutSummary"></div>
           </div>
-          <div id="checkoutSummary"></div>
-        </div>
 
-        <button type="button" id="btnOpenReceipt" class="btn btn-primary" style="padding:13px;font-size:14px;">
-          📸 Terminer & Scanner le ticket
-        </button>
-      </section>
+          <button type="button" id="btnOpenReceipt" class="btn btn-primary" style="padding:13px;font-size:14px;">
+            📸 Terminer & Scanner le ticket
+          </button>
+        </section>
 
-      <!-- VUE SECONDAIRE : PRIX PRODUITS -->
-      <section id="viewPrices" class="item-list hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div>
-            <h2 style="margin:0;font-size:17px;font-weight:800;">Prix produits</h2>
-            <p style="margin:0;font-size:12px;color:var(--muted);">Historique par marque, variante, date et enseigne</p>
+        <!-- VUE SECONDAIRE : PRIX PRODUITS -->
+        <section id="viewPrices" class="item-list hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <h2 style="margin:0;font-size:17px;font-weight:800;">Prix produits</h2>
+              <p style="margin:0;font-size:12px;color:var(--muted);">Historique par marque, variante, date et enseigne</p>
+            </div>
+            <button type="button" class="btn" data-view="back">← Retour</button>
           </div>
-          <button type="button" class="btn" data-view="back">← Retour</button>
-        </div>
-        <div id="pricesList" class="item-list"></div>
-      </section>
+          <div id="pricesList" class="item-list"></div>
+        </section>
 
-      <!-- VUE SECONDAIRE : COMPARATEUR -->
-      <section id="viewComparator" class="item-list hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div>
-            <h2 style="margin:0;font-size:17px;font-weight:800;">Comparateur enseignes</h2>
-            <p style="margin:0;font-size:12px;color:var(--muted);">Produits & variantes regroupés par parent</p>
+        <!-- VUE SECONDAIRE : COMPARATEUR -->
+        <section id="viewComparator" class="item-list hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <h2 style="margin:0;font-size:17px;font-weight:800;">Comparateur enseignes</h2>
+              <p style="margin:0;font-size:12px;color:var(--muted);">Produits & variantes regroupés par parent</p>
+            </div>
+            <button type="button" class="btn" data-view="back">← Retour</button>
           </div>
-          <button type="button" class="btn" data-view="back">← Retour</button>
-        </div>
 
-        <div class="card form-row" style="align-items:center;flex-wrap:wrap;">
-          <select id="compFilter" class="select" style="flex:1 1 180px;">
-            <option value="all">Tous les produits / parents</option>
-          </select>
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer;">
-            <input id="compExcludePromo" type="checkbox" />
-            <span>Hors promo</span>
-          </label>
-        </div>
+          <div class="card form-row" style="align-items:center;flex-wrap:wrap;">
+            <select id="compFilter" class="select" style="flex:1 1 180px;">
+              <option value="all">Tous les produits / parents</option>
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer;">
+              <input id="compExcludePromo" type="checkbox" />
+              <span>Hors promo</span>
+            </label>
+          </div>
 
-        <div id="comparatorList" class="item-list"></div>
-      </section>
-    </main>
+          <div id="comparatorList" class="item-list"></div>
+        </section>
+      </main>
+    </div>
 
     <!-- TOAST ANNULER (3s) -->
     <div id="toast" class="toast hidden">
@@ -902,16 +1003,21 @@
 
   <script>
     (() => {
-      const STORAGE_KEY = 'simplyhome_courses_v3';
+      const STORAGE_KEY = 'simplyhome_courses_v4';
       const TOLERANCE = 0.05;
 
       // --- INTÉGRATION SUPABASE ---
       const cfg = window.SIMPLYHOME_CONFIG || {};
-      const hasSupabase = Boolean(window.supabase && cfg.supabaseUrl && cfg.supabasePublishableKey && cfg.householdId);
+      const hasSupabase = Boolean(window.supabase && cfg.supabaseUrl && cfg.supabasePublishableKey);
       const sb = hasSupabase ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabasePublishableKey) : null;
+
+      let currentUser = null;
+      let activeHouseholdId = null;
       let supaSessionId = null;
       let supaReady = false;
+      let realtimeChannel = null;
       let selectedReceiptFile = null;
+      let authMode = 'login';
 
       const BASE_CATALOG = [];
       const BASE_OBS = [];
@@ -964,17 +1070,110 @@
 
       const $ = (id) => document.getElementById(id);
 
-      // --- FONCTIONS SUPABASE ---
-      async function supaInit() {
+      function setAuthMessage(type, msg) {
+        $('authError').classList.toggle('hidden', type !== 'error' || !msg);
+        $('authInfo').classList.toggle('hidden', type !== 'info' || !msg);
+        if (type === 'error') $('authError').textContent = msg;
+        if (type === 'info') $('authInfo').textContent = msg;
+      }
+
+      function updateAuthGateUI() {
+        const loggedIn = Boolean(currentUser);
+        $('authGate').classList.toggle('hidden', loggedIn);
+        $('appShell').classList.toggle('hidden', !loggedIn);
+        $('userEmailLabel').textContent = currentUser?.email || '';
+      }
+
+      // --- AUTH ---
+      $('tabAuthLogin').addEventListener('click', () => {
+        authMode = 'login';
+        $('tabAuthLogin').classList.add('active');
+        $('tabAuthSignup').classList.remove('active');
+        $('btnAuthSubmit').textContent = 'Se connecter';
+        $('authPassword').autocomplete = 'current-password';
+        setAuthMessage(null, '');
+      });
+
+      $('tabAuthSignup').addEventListener('click', () => {
+        authMode = 'signup';
+        $('tabAuthSignup').classList.add('active');
+        $('tabAuthLogin').classList.remove('active');
+        $('btnAuthSubmit').textContent = 'Créer un compte';
+        $('authPassword').autocomplete = 'new-password';
+        setAuthMessage(null, '');
+      });
+
+      $('authForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
         if (!sb) {
-          render();
+          setAuthMessage('error', 'Configuration Supabase manquante dans config.js.');
           return;
         }
+        const email = $('authEmail').value.trim();
+        const password = $('authPassword').value;
+        setAuthMessage(null, '');
+        $('btnAuthSubmit').disabled = true;
+
         try {
+          if (authMode === 'login') {
+            const { error } = await sb.auth.signInWithPassword({ email, password });
+            if (error) throw error;
+          } else {
+            const { data, error } = await sb.auth.signUp({ email, password });
+            if (error) throw error;
+            if (!data.session) {
+              setAuthMessage('info', 'Compte créé. Vérifie ta boîte mail pour confirmer l’inscription, puis connecte-toi.');
+            }
+          }
+        } catch (err) {
+          setAuthMessage('error', err?.message || 'Erreur d’authentification.');
+        } finally {
+          $('btnAuthSubmit').disabled = false;
+        }
+      });
+
+      $('btnSignOut').addEventListener('click', async () => {
+        if (realtimeChannel && sb) {
+          await sb.removeChannel(realtimeChannel);
+          realtimeChannel = null;
+        }
+        supaSessionId = null;
+        activeHouseholdId = null;
+        supaReady = false;
+        if (sb) await sb.auth.signOut();
+      });
+
+      // --- FONCTIONS SUPABASE ---
+      async function resolveHouseholdId() {
+        const { data, error } = await sb
+          .from('household_members')
+          .select('household_id')
+          .eq('user_id', currentUser.id)
+          .limit(1);
+
+        if (error) throw error;
+        if (data && data.length > 0 && data[0].household_id) {
+          return data[0].household_id;
+        }
+        return cfg.householdId || null;
+      }
+
+      async function supaInit() {
+        if (!sb || !currentUser) {
+          updateAuthGateUI();
+          return;
+        }
+        updateAuthGateUI();
+        try {
+          activeHouseholdId = await resolveHouseholdId();
+          if (!activeHouseholdId) {
+            throw new Error('Aucun foyer associé à ce compte dans household_members.');
+          }
+
           const { data: existing, error: selErr } = await sb
             .from('shopping_sessions')
             .select('*')
-            .eq('household_id', cfg.householdId)
+            .eq('household_id', activeHouseholdId)
             .order('updated_at', { ascending: false })
             .limit(1);
 
@@ -991,7 +1190,7 @@
             const { data: created, error: insErr } = await sb
               .from('shopping_sessions')
               .insert({
-                household_id: cfg.householdId,
+                household_id: activeHouseholdId,
                 store_name: state.store,
                 mode: state.mode,
                 alert_seq: state.alertSeq
@@ -1011,6 +1210,7 @@
           console.warn('Supabase init fallback local:', err?.message || err);
           supaReady = false;
           render();
+          showToast(err?.message || 'Accès foyer non configuré');
         }
       }
 
@@ -1110,7 +1310,11 @@
 
       function supaSubscribe() {
         if (!sb || !supaSessionId) return;
-        sb.channel('simplyhome-live')
+        if (realtimeChannel) {
+          sb.removeChannel(realtimeChannel);
+          realtimeChannel = null;
+        }
+        realtimeChannel = sb.channel('simplyhome-live-' + supaSessionId)
           .on('postgres_changes', {
             event: '*',
             schema: 'public',
@@ -1316,6 +1520,9 @@
       }
 
       function render() {
+        updateAuthGateUI();
+        if (!currentUser) return;
+
         const remaining = state.items.filter((i) => !i.inCart);
         const inCart = state.items.filter((i) => i.inCart);
 
@@ -1327,9 +1534,9 @@
         } else if (supaReady) {
           $('syncLabel').textContent = 'Supabase · Temps réel';
         } else if (hasSupabase) {
-          $('syncLabel').textContent = 'Mode local';
+          $('syncLabel').textContent = 'Foyer non lié';
         } else {
-          $('syncLabel').textContent = 'Local (config manquante)';
+          $('syncLabel').textContent = 'Config manquante';
         }
 
         document.querySelectorAll('[data-view="prices"], [data-view="comparator"]').forEach((btn) => {
@@ -1835,7 +2042,7 @@
         if (selectedReceiptFile && sb && supaReady && !state.offline) {
           try {
             const safeName = selectedReceiptFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-            const path = `${cfg.householdId}/${Date.now()}-${safeName}`;
+            const path = `${activeHouseholdId}/${Date.now()}-${safeName}`;
             const { error: upErr } = await sb.storage
               .from(cfg.receiptsBucket || 'receipts')
               .upload(path, selectedReceiptFile, { upsert: false });
@@ -1886,7 +2093,7 @@
           if (sb && supaReady && !state.offline) {
             try {
               await sb.from('price_observations').insert({
-                household_id: cfg.householdId,
+                household_id: activeHouseholdId,
                 store_name: store,
                 raw_label: displayName(item),
                 price_paid: finalPrice,
@@ -1913,8 +2120,34 @@
       $('compFilter').addEventListener('change', renderComparatorView);
       $('compExcludePromo').addEventListener('change', renderComparatorView);
 
-      render();
-      supaInit();
+      async function bootAuth() {
+        if (!sb) {
+          setAuthMessage('error', 'Supabase non configuré dans config.js.');
+          updateAuthGateUI();
+          return;
+        }
+        const { data } = await sb.auth.getSession();
+        currentUser = data?.session?.user || null;
+        if (currentUser) {
+          await supaInit();
+        } else {
+          updateAuthGateUI();
+        }
+
+        sb.auth.onAuthStateChange(async (_event, session) => {
+          currentUser = session?.user || null;
+          if (currentUser) {
+            await supaInit();
+          } else {
+            supaSessionId = null;
+            activeHouseholdId = null;
+            supaReady = false;
+            updateAuthGateUI();
+          }
+        });
+      }
+
+      bootAuth();
     })();
   </script>
 </body>
