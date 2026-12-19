@@ -697,7 +697,7 @@
         <div class="nav-actions">
           <button type="button" class="btn" data-view="prices">Prix</button>
           <button type="button" class="btn" data-view="comparator">Comparateur</button>
-          <button type="button" class="btn" id="btnResetDemo" title="Réinitialiser la démo">↺</button>
+          <button type="button" class="btn" id="btnResetDemo" title="Vider la liste">↺</button>
         </div>
       </div>
 
@@ -718,7 +718,7 @@
       <section id="viewShopping" class="item-list">
         <div class="card">
           <form id="addShoppingForm" class="form-row">
-            <input id="shoppingInput" class="input" type="text" placeholder="Tape 'pomme' ou 'pomme golden'…" autocomplete="off" />
+            <input id="shoppingInput" class="input" type="text" placeholder="Ajouter un produit…" autocomplete="off" />
             <button type="submit" class="btn btn-primary" style="padding:0 16px;font-size:16px;">+</button>
           </form>
           <div id="suggestionsBox" class="suggestions hidden"></div>
@@ -915,25 +915,8 @@
       let supaReady = false;
       let selectedReceiptFile = null;
 
-      const BASE_CATALOG = [
-        { id: 'p_pomme', name: 'Pomme', parentId: null, unit: 'kg', lastPrice: 2.75, lastDate: '12/12', lastStore: 'Leclerc' },
-        { id: 'p_pomme_golden', name: 'Pomme Golden', parentId: 'p_pomme', unit: 'kg', lastPrice: 2.65, lastDate: '12/12', lastStore: 'Lidl' },
-        { id: 'p_brosse', name: 'Brosse à dents', parentId: null, unit: 'unité', lastPrice: 3.40, lastDate: '04/12', lastStore: 'Carrefour' },
-        { id: 'p_dentifrice', name: 'Dentifrice', parentId: null, unit: 'unité', lastPrice: 2.85, lastDate: '18/11', lastStore: 'Leclerc' },
-        { id: 'p_papier', name: 'Papier toilette', parentId: null, unit: 'pack', lastPrice: 5.90, lastDate: '02/12', lastStore: 'Carrefour' },
-        { id: 'p_lait', name: 'Lait', parentId: null, unit: 'L', lastPrice: 1.15, lastDate: '14/12', lastStore: 'Lidl' },
-        { id: 'p_pain', name: 'Pain', parentId: null, unit: 'unité', lastPrice: 1.45, lastDate: '15/12', lastStore: 'Intermarché' }
-      ];
-
-      const BASE_OBS = [
-        { id: 'o1', productId: 'p_pomme_golden', parentId: 'p_pomme', label: 'Pomme Golden', store: 'Leclerc', price: 2.79, unit: 'kg', date: '12/12', promo: false },
-        { id: 'o2', productId: 'p_pomme_golden', parentId: 'p_pomme', label: 'Pomme Golden', store: 'Carrefour', price: 3.10, unit: 'kg', date: '08/12', promo: false },
-        { id: 'o3', productId: 'p_pomme_golden', parentId: 'p_pomme', label: 'Pomme Golden', store: 'Lidl', price: 2.19, unit: 'kg', date: '15/12', promo: true },
-        { id: 'o4', productId: 'p_brosse', parentId: null, label: 'Brosse à dents Oral-B', store: 'Leclerc', price: 3.20, unit: 'unité', date: '04/12', promo: false },
-        { id: 'o5', productId: 'p_brosse', parentId: null, label: 'Brosse à dents Oral-B', store: 'Carrefour', price: 3.85, unit: 'unité', date: '20/11', promo: false },
-        { id: 'o6', productId: 'p_lait', parentId: null, label: 'Lait', store: 'Lidl', price: 1.15, unit: 'L', date: '14/12', promo: false },
-        { id: 'o7', productId: 'p_lait', parentId: null, label: 'Lait', store: 'Intermarché', price: 1.29, unit: 'L', date: '10/12', promo: false }
-      ];
+      const BASE_CATALOG = [];
+      const BASE_OBS = [];
 
       const uid = () => 'id_' + Math.random().toString(36).slice(2, 8);
       const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -955,13 +938,9 @@
           lastShakenSeq: 0,
           alertAckedSeq: 0,
           autoCheckoutGuardUntil: 0,
-          catalog: structuredClone(BASE_CATALOG),
-          observations: structuredClone(BASE_OBS),
-          items: [
-            { id: uid(), productId: 'p_pomme_golden', parentId: 'p_pomme', baseLabel: 'Pomme Golden', customLabel: '', note: '', manualPrice: null, priceSource: 'none', inCart: false, isNew: false, urgentInQueue: false },
-            { id: uid(), productId: 'p_brosse', parentId: null, baseLabel: 'Brosse à dents', customLabel: 'Brosse à dents Oral-B', note: '', manualPrice: 2.50, priceSource: 'manual', inCart: true, isNew: false, urgentInQueue: false },
-            { id: uid(), productId: 'p_dentifrice', parentId: null, baseLabel: 'Dentifrice', customLabel: '', note: '', manualPrice: null, priceSource: 'none', inCart: true, isNew: false, urgentInQueue: false }
-          ]
+          catalog: [],
+          observations: [],
+          items: []
         };
       }
 
@@ -1128,6 +1107,15 @@
           await sb.from('session_items').delete().eq('id', id);
         } catch (err) {
           console.warn('supaDeleteItem error:', err);
+        }
+      }
+
+      async function supaClearSessionItems() {
+        if (!sb || !supaReady || !supaSessionId || state.offline) return;
+        try {
+          await sb.from('session_items').delete().eq('session_id', supaSessionId);
+        } catch (err) {
+          console.warn('supaClearSessionItems error:', err);
         }
       }
 
@@ -1941,11 +1929,33 @@
       $('compFilter').addEventListener('change', renderComparatorView);
       $('compExcludePromo').addEventListener('change', renderComparatorView);
 
-      $('btnResetDemo').addEventListener('click', () => {
-        state = createInitialState();
+      $('btnResetDemo').addEventListener('click', async () => {
+        const previousItems = [...state.items];
+        const previousMode = state.mode;
+        const previousTab = state.activeTab;
+
+        state.items = [];
+        state.pendingQueue = [];
+        state.mode = 'shopping';
+        state.secondaryView = null;
+        state.activeTab = 'liste';
+        state.alertAckedSeq = state.alertSeq;
+        state.lastShakenSeq = state.alertSeq;
+
         saveState();
         render();
-        showToast('Démo réinitialisée');
+        await supaClearSessionItems();
+        supaUpdateSession({ mode: 'shopping' });
+
+        showToast('Liste vidée', () => {
+          state.items = previousItems;
+          state.mode = previousMode;
+          state.activeTab = previousTab;
+          saveState();
+          render();
+          previousItems.forEach((item) => supaInsertItem(item));
+          supaUpdateSession({ mode: previousMode });
+        });
       });
 
       render();
