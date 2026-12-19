@@ -1702,19 +1702,24 @@
         }
         if (Array.isArray(data)) {
           const pendingLocal = state.items.filter((i) => i._pendingInsert);
-          const remoteItems = data.map((row) => ({
-            id: row.id,
-            productId: row.product_id || null,
-            parentId: row.parent_id || null,
-            baseLabel: row.base_label || row.label || 'Article',
-            customLabel: row.custom_label || '',
-            note: row.note || '',
-            manualPrice: row.estimated_price != null ? Number(row.estimated_price) : (row.manual_price != null ? Number(row.manual_price) : null),
-            priceSource: row.price_source || 'none',
-            inCart: Boolean(row.in_cart),
-            isNew: Boolean(row.is_new),
-            urgentInQueue: Boolean(row.added_in_checkout)
-          }));
+          const remoteItems = data.map((row) => {
+            const label = row.label || row.base_label || 'Article';
+            const baseLabel = row.base_label || label;
+            const customLabel = row.custom_label || (label !== baseLabel ? label : '');
+            return {
+              id: row.id,
+              productId: row.product_id || null,
+              parentId: row.parent_id || null,
+              baseLabel,
+              customLabel,
+              note: row.note || '',
+              manualPrice: row.estimated_price != null ? Number(row.estimated_price) : (row.manual_price != null ? Number(row.manual_price) : null),
+              priceSource: row.price_source || 'none',
+              inCart: Boolean(row.in_cart),
+              isNew: Boolean(row.is_new),
+              urgentInQueue: Boolean(row.added_in_checkout)
+            };
+          });
           const remoteLabels = new Set(remoteItems.map((r) => displayName(r).toLowerCase()));
           const keepPending = pendingLocal.filter((p) => !remoteLabels.has(displayName(p).toLowerCase()));
           state.items = [...keepPending, ...remoteItems];
@@ -1809,7 +1814,7 @@
         if (!sb || !supaReady || !supaSessionId || state.offline) return;
         if (String(item.id).startsWith('id_')) return;
         try {
-          await sb.from('session_items').update({
+          const { error } = await sb.from('session_items').update({
             label: displayName(item),
             base_label: item.baseLabel,
             in_cart: Boolean(item.inCart),
@@ -1818,6 +1823,10 @@
             estimated_price: typeof item.manualPrice === 'number' ? item.manualPrice : null,
             price_source: item.priceSource || 'none'
           }).eq('id', item.id);
+          if (error) {
+            console.warn('supaUpdateItem error:', error);
+            showToast('Erreur sync renommage : ' + (error.message || 'RLS / droits'));
+          }
         } catch (err) {
           console.warn('supaUpdateItem error:', err);
         }
@@ -2196,6 +2205,7 @@
                 <div class="item-meta">
                   <div class="item-title-row">
                     <span class="item-title ${item.inCart ? 'done' : ''}">${esc(displayName(item))}</span>
+                    ${typeof item.manualPrice === 'number' ? `<span class="tag tag-manual">${esc(fmtEur(item.manualPrice))}</span>` : ''}
                     ${item.urgentInQueue && !item.inCart ? '<span class="tag tag-urgent">Oubli</span>' : ''}
                     ${item.isNew && !item.inCart ? '<span class="tag tag-new">Nouveau</span>' : ''}
                   </div>
