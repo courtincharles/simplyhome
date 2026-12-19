@@ -697,7 +697,6 @@
         <div class="nav-actions">
           <button type="button" class="btn" data-view="prices">Prix</button>
           <button type="button" class="btn" data-view="comparator">Comparateur</button>
-          <button type="button" class="btn" id="btnResetDemo" title="Vider la liste">↺</button>
         </div>
       </div>
 
@@ -887,7 +886,6 @@
               <option value="Lidl">Lidl</option>
               <option value="Intermarché">Intermarché</option>
             </select>
-            <button type="button" id="btnDemoReceipt" class="btn">Ticket démo</button>
           </div>
           <input id="receiptFile" class="input" type="file" accept="image/*" />
           <img id="receiptPreview" class="receipt-preview hidden" alt="Aperçu ticket" />
@@ -1107,15 +1105,6 @@
           await sb.from('session_items').delete().eq('id', id);
         } catch (err) {
           console.warn('supaDeleteItem error:', err);
-        }
-      }
-
-      async function supaClearSessionItems() {
-        if (!sb || !supaReady || !supaSessionId || state.offline) return;
-        try {
-          await sb.from('session_items').delete().eq('session_id', supaSessionId);
-        } catch (err) {
-          console.warn('supaClearSessionItems error:', err);
         }
       }
 
@@ -1742,11 +1731,11 @@
       });
 
       // Modale Ticket & Réconciliation 3 cas
-      function buildReceiptDraft(forceConflictDemo = false) {
+      function buildReceiptDraft() {
         const inCart = state.items.filter((i) => i.inCart);
         receiptDraft = inCart.map((item, idx) => {
           const cat = findCatalogProduct(item.productId);
-          const base = typeof cat?.lastPrice === 'number' ? cat.lastPrice : 2.50;
+          const base = typeof cat?.lastPrice === 'number' ? cat.lastPrice : 0;
           let ticketPrice = Number(base.toFixed(2));
           let kind = 'empty';
           let choice = 'receipt';
@@ -1754,10 +1743,7 @@
 
           if (typeof item.manualPrice === 'number') {
             const diff = Math.abs(item.manualPrice - ticketPrice);
-            if (forceConflictDemo && idx === 0) {
-              ticketPrice = Number((item.manualPrice + 0.90).toFixed(2));
-              kind = 'conflict';
-            } else if (diff <= TOLERANCE) {
+            if (diff <= TOLERANCE) {
               ticketPrice = item.manualPrice;
               kind = 'match';
               choice = 'manual';
@@ -1814,11 +1800,9 @@
         $('receiptPreview').classList.add('hidden');
         $('receiptFile').value = '';
         selectedReceiptFile = null;
-        buildReceiptDraft(true);
+        buildReceiptDraft();
         $('receiptModal').classList.remove('hidden');
       });
-
-      $('btnDemoReceipt').addEventListener('click', () => buildReceiptDraft(true));
 
       $('receiptFile').addEventListener('change', (e) => {
         const file = e.target.files?.[0];
@@ -1827,7 +1811,7 @@
         const url = URL.createObjectURL(file);
         $('receiptPreview').src = url;
         $('receiptPreview').classList.remove('hidden');
-        buildReceiptDraft(false);
+        buildReceiptDraft();
       });
 
       $('receiptLines').addEventListener('click', (e) => {
@@ -1928,35 +1912,6 @@
 
       $('compFilter').addEventListener('change', renderComparatorView);
       $('compExcludePromo').addEventListener('change', renderComparatorView);
-
-      $('btnResetDemo').addEventListener('click', async () => {
-        const previousItems = [...state.items];
-        const previousMode = state.mode;
-        const previousTab = state.activeTab;
-
-        state.items = [];
-        state.pendingQueue = [];
-        state.mode = 'shopping';
-        state.secondaryView = null;
-        state.activeTab = 'liste';
-        state.alertAckedSeq = state.alertSeq;
-        state.lastShakenSeq = state.alertSeq;
-
-        saveState();
-        render();
-        await supaClearSessionItems();
-        supaUpdateSession({ mode: 'shopping' });
-
-        showToast('Liste vidée', () => {
-          state.items = previousItems;
-          state.mode = previousMode;
-          state.activeTab = previousTab;
-          saveState();
-          render();
-          previousItems.forEach((item) => supaInsertItem(item));
-          supaUpdateSession({ mode: previousMode });
-        });
-      });
 
       render();
       supaInit();
