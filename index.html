@@ -1316,6 +1316,7 @@
 
       async function doSignOut() {
         stopRealtimeAndPolling();
+        localStorage.removeItem('simplyhome_last_household');
         supaSessionId = null;
         activeHouseholdId = null;
         activeHouseholdName = 'Mon espace';
@@ -1330,6 +1331,7 @@
 
       $('btnSignOut').addEventListener('click', async () => {
         stopRealtimeAndPolling();
+        localStorage.removeItem('simplyhome_last_household');
         supaSessionId = null;
         supaReady = false;
         await enterLobby();
@@ -1495,6 +1497,7 @@
       async function enterSpace(householdId) {
         if (!householdId) return;
         activeHouseholdId = householdId;
+        localStorage.setItem('simplyhome_last_household', householdId);
         screen = 'app';
         await supaInit(householdId);
       }
@@ -1720,11 +1723,11 @@
           .from('price_observations')
           .select('*')
           .eq('household_id', activeHouseholdId)
-          .order('created_at', { ascending: false });
+          .order('bought_at', { ascending: false });
 
         if (!error && Array.isArray(data)) {
           state.observations = data.map((row) => {
-            const dt = row.created_at ? new Date(row.created_at) : null;
+            const dt = row.bought_at ? new Date(row.bought_at) : null;
             const dateStr = dt && !Number.isNaN(dt.getTime())
               ? `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`
               : todayShort();
@@ -2772,7 +2775,9 @@
         const { data } = await sb.auth.getSession();
         currentUser = data?.session?.user || null;
         if (currentUser) {
-          await enterLobby();
+          const lastHh = localStorage.getItem('simplyhome_last_household');
+          if (lastHh) await enterSpace(lastHh);
+          else await enterLobby();
         } else {
           screen = 'auth';
           updateScreenUI();
