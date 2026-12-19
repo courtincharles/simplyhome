@@ -2799,17 +2799,48 @@
           updateScreenUI();
         }
 
-        sb.auth.onAuthStateChange(async (_event, session) => {
-          currentUser = session?.user || null;
+        sb.auth.onAuthStateChange(async (event, session) => {
+          const nextUser = session?.user || null;
+          const prevUserId = currentUser?.id || null;
+          currentUser = nextUser;
           if (currentUser) {
-            await enterLobby();
-          } else {
+            // Ignorer les rafraîchissements de token / retours d'arrière-plan si l'utilisateur est déjà dans sa salle
+            if (event === 'TOKEN_REFRESHED' || (screen === 'app' && activeHouseholdId && nextUser.id === prevUserId)) {
+              if (!realtimeChannel && supaSessionId) {
+                supaSubscribe();
+              }
+              return;
+            }
+            const lastHh = localStorage.getItem('simplyhome_last_household');
+            if (lastHh && screen !== 'lobby') {
+              await enterSpace(lastHh);
+            } else if (screen !== 'app') {
+              await enterLobby();
+            }
+          } else if (event === 'SIGNED_OUT') {
             supaSessionId = null;
             activeHouseholdId = null;
             activeHouseholdName = 'Mon espace';
             supaReady = false;
             screen = 'auth';
             updateScreenUI();
+          }
+        });
+
+        document.addEventListener('visibilitychange', async () => {
+          if (document.visibilityState !== 'visible' || !sb) return;
+          if (screen === 'app' && activeHouseholdId) {
+            try {
+              const { data } = await sb.auth.getSession();
+              if (data?.session?.user) {
+                currentUser = data.session.user;
+                if (!supaSessionId || !realtimeChannel) {
+                  await enterSpace(activeHouseholdId);
+                } else {
+                  await Promise.all([supaPullItems(), supaPullSessionMeta()]);
+                }
+              }
+            } catch (_) {}
           }
         });
       }
