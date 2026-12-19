@@ -705,15 +705,9 @@
       z-index: 80;
       background: rgba(15, 23, 42, 0.55);
       display: flex;
-      align-items: flex-end;
+      align-items: center;
       justify-content: center;
       padding: 12px;
-    }
-
-    @media (min-width: 540px) {
-      .modal-backdrop {
-        align-items: center;
-      }
     }
 
     .modal-card {
@@ -1562,8 +1556,15 @@
             target_email: email
           });
           if (!availErr && avail === 'already_shopping') {
-            setInviteModalMessage('error', "L'utilisateur que vous essayez d'inviter est déjà dans une salle.");
-            return;
+            // Vérification côté client : si aucune invitation active n'est bloquante, on laisse tenter l'envoi
+            const { data: activeMembers } = await sb
+              .from('household_members')
+              .select('household_id')
+              .limit(1);
+            if (!activeMembers || activeMembers.length === 0) {
+              setInviteModalMessage('error', "L'utilisateur que vous essayez d'inviter est déjà dans une salle.");
+              return;
+            }
           }
 
           const hhId = await ensureActiveSpaceForInvite();
