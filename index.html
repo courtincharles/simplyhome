@@ -261,6 +261,17 @@
       line-height: 1.3;
     }
 
+    .members-pill {
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+      border: 1px solid #a7f3d0;
+      font-size: 11px;
+      font-weight: 800;
+      border-radius: 999px;
+      padding: 1px 7px;
+      line-height: 1.35;
+    }
+
     .status-strip {
       margin-top: 8px;
       display: flex;
@@ -898,6 +909,7 @@
           <span id="progressText" style="font-weight:700;color:var(--text);">0 / 0 dans le caddie</span>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span id="spaceNameLabel" style="font-weight:800;color:var(--primary-dark);">Mon espace</span>
+            <span id="membersCountBadge" class="members-pill" title="Membres dans l’espace">1</span>
             <span id="userEmailLabel" style="font-weight:600;"></span>
             <select id="storeSelect" class="store-select" aria-label="Choisir l'enseigne">
               <option value="Leclerc">Leclerc</option>
@@ -1158,6 +1170,7 @@
       let outgoingInvites = [];
       let supaSessionId = null;
       let supaReady = false;
+      let membersCount = 1;
       let realtimeChannel = null;
       let selectedReceiptFile = null;
       let authMode = 'login';
@@ -1242,6 +1255,7 @@
         $('userEmailLabel').textContent = currentUser?.email || '';
         $('lobbyEmailLabel').textContent = currentUser?.email || '';
         $('spaceNameLabel').textContent = activeHouseholdName || 'Mon espace';
+        $('membersCountBadge').textContent = String(membersCount);
 
         const badge = $('inviteBadge');
         if (incomingInvites.length > 0) {
@@ -1334,6 +1348,19 @@
         if (memErr) throw memErr;
 
         const ids = (members || []).map((m) => m.household_id);
+        if (activeHouseholdId) {
+          const { count, error: cntErr } = await sb
+            .from('household_members')
+            .select('*', { count: 'exact', head: true })
+            .eq('household_id', activeHouseholdId);
+          if (!cntErr && typeof count === 'number' && count > 0) {
+            membersCount = count;
+          } else {
+            membersCount = Math.max(1, ids.length);
+          }
+        } else {
+          membersCount = Math.max(1, ids.length);
+        }
         if (ids.length > 0) {
           const { data: hhRows } = await sb
             .from('households')
@@ -1859,6 +1886,9 @@
           if (!state.offline && supaReady && supaSessionId && document.visibilityState === 'visible') {
             supaPullItems();
             supaPullSessionMeta();
+            loadSpacesAndInvites().then(() => {
+              if ($('membersCountBadge')) $('membersCountBadge').textContent = String(membersCount);
+            }).catch(() => {});
           }
         }, 3000);
       }
