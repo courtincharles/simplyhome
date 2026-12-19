@@ -263,6 +263,22 @@
       flex-wrap: wrap;
     }
 
+    .store-select {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 4px 8px;
+      font-size: 12px;
+      font-weight: 700;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .store-select:focus {
+      border-color: var(--primary);
+    }
+
     .sync-pill {
       display: inline-flex;
       align-items: center;
@@ -801,9 +817,18 @@
 
         <div class="status-strip">
           <span id="progressText" style="font-weight:700;color:var(--text);">0 / 0 dans le caddie</span>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span id="userEmailLabel" style="font-weight:600;"></span>
-            <span id="storeLabel" style="font-weight:700;">Leclerc</span>
+            <select id="storeSelect" class="store-select" aria-label="Choisir l'enseigne">
+              <option value="Leclerc">Leclerc</option>
+              <option value="Carrefour">Carrefour</option>
+              <option value="Lidl">Lidl</option>
+              <option value="Intermarché">Intermarché</option>
+              <option value="Auchan">Auchan</option>
+              <option value="Casino">Casino</option>
+              <option value="Monoprix">Monoprix</option>
+              <option value="Autre">Autre</option>
+            </select>
             <button type="button" id="btnToggleOffline" class="sync-pill">
               <span class="dot"></span>
               <span id="syncLabel">Connexion...</span>
@@ -986,6 +1011,10 @@
               <option value="Carrefour">Carrefour</option>
               <option value="Lidl">Lidl</option>
               <option value="Intermarché">Intermarché</option>
+              <option value="Auchan">Auchan</option>
+              <option value="Casino">Casino</option>
+              <option value="Monoprix">Monoprix</option>
+              <option value="Autre">Autre</option>
             </select>
           </div>
           <input id="receiptFile" class="input" type="file" accept="image/*" />
@@ -1003,7 +1032,7 @@
 
   <script>
     (() => {
-      const STORAGE_KEY = 'simplyhome_courses_v4';
+      const STORAGE_KEY = 'simplyhome_courses_v4_3';
       const TOLERANCE = 0.05;
 
       // --- INTÉGRATION SUPABASE ---
@@ -1018,9 +1047,6 @@
       let realtimeChannel = null;
       let selectedReceiptFile = null;
       let authMode = 'login';
-
-      const BASE_CATALOG = [];
-      const BASE_OBS = [];
 
       const uid = () => 'id_' + Math.random().toString(36).slice(2, 8);
       const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -1048,6 +1074,16 @@
         };
       }
 
+      function sanitizeState(rawObj) {
+        const base = createInitialState();
+        const merged = { ...base, ...(rawObj && typeof rawObj === 'object' ? rawObj : {}) };
+        merged.catalog = Array.isArray(merged.catalog) ? merged.catalog : [];
+        merged.observations = Array.isArray(merged.observations) ? merged.observations : [];
+        merged.items = Array.isArray(merged.items) ? merged.items : [];
+        merged.pendingQueue = Array.isArray(merged.pendingQueue) ? merged.pendingQueue : [];
+        return merged;
+      }
+
       let state = loadState();
       let undoAction = null;
       let undoTimer = null;
@@ -1057,7 +1093,7 @@
       function loadState() {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) return { ...createInitialState(), ...JSON.parse(raw) };
+          if (raw) return sanitizeState(JSON.parse(raw));
         } catch (_) {}
         return createInitialState();
       }
@@ -1182,7 +1218,7 @@
           if (existing && existing.length > 0) {
             supaSessionId = existing[0].id;
             state.mode = existing[0].mode || state.mode;
-            state.store = existing[0].store_name || state.store;
+            if (existing[0].store_name) state.store = existing[0].store_name;
             if (typeof existing[0].alert_seq === 'number') {
               state.alertSeq = Math.max(state.alertSeq, existing[0].alert_seq);
             }
@@ -1202,7 +1238,7 @@
           }
 
           supaReady = true;
-          await supaPullItems();
+          await Promise.all([supaPullItems(), supaPullObservations()]);
           supaSubscribe();
           saveState();
           render();
@@ -1238,6 +1274,36 @@
           }));
           saveState();
           render();
+        }
+      }
+
+      async function supaPullObservations() {
+        if (!sb || !activeHouseholdId) return;
+        const { data, error } = await sb
+          .from('price_observations')
+          .select('*')
+          .eq('household_id', activeHouseholdId)
+          .order('created_at', { ascending: false });
+
+        if (!error && Array.isArray(data)) {
+          state.observations = data.map((row) => {
+            const dt = row.created_at ? new Date(row.created_at) : null;
+            const dateStr = dt && !Number.isNaN(dt.getTime())
+              ? `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`
+              : todayShort();
+            return {
+              id: row.id,
+              productId: row.product_id || null,
+              parentId: row.parent_id || null,
+              label: row.raw_label || 'Article',
+              store: row.store_name || 'Autre',
+              price: Number(row.price_paid || 0),
+              unit: row.unit || 'unité',
+              date: dateStr,
+              promo: Boolean(row.is_promo)
+            };
+          });
+          saveState();
         }
       }
 
@@ -1527,7 +1593,9 @@
         const inCart = state.items.filter((i) => i.inCart);
 
         $('progressText').textContent = `${inCart.length} / ${state.items.length} dans le caddie`;
-        $('storeLabel').textContent = state.store;
+        if ($('storeSelect').value !== state.store) {
+          $('storeSelect').value = state.store;
+        }
         $('btnToggleOffline').classList.toggle('offline', state.offline || !supaReady);
         if (state.offline) {
           $('syncLabel').textContent = `Hors ligne (${state.pendingQueue.length})`;
@@ -1670,7 +1738,7 @@
           $('pricesList').innerHTML = '<div class="empty-box">Aucun relevé de prix pour le moment.</div>';
           return;
         }
-        const sorted = [...state.observations].sort((a, b) => b.id.localeCompare(a.id));
+        const sorted = [...state.observations].sort((a, b) => String(b.id).localeCompare(String(a.id)));
         $('pricesList').innerHTML = sorted.map((o) => {
           const parent = o.parentId ? findCatalogProduct(o.parentId) : null;
           return `
@@ -1713,7 +1781,7 @@
 
         const keys = Object.keys(groups);
         if (!keys.length) {
-          $('comparatorList').innerHTML = '<div class="empty-box">Aucune donnée pour ce filtre.</div>';
+          $('comparatorList').innerHTML = '<div class="empty-box">Aucune course enregistrée pour le moment.</div>';
           return;
         }
 
@@ -1742,6 +1810,14 @@
           `;
         }).join('');
       }
+
+      // Sélecteur d'enseigne en haut
+      $('storeSelect').addEventListener('change', (e) => {
+        state.store = e.target.value;
+        supaUpdateSession({ store_name: state.store });
+        saveState();
+        render();
+      });
 
       // Suggestions recherche
       $('shoppingInput').addEventListener('input', (e) => {
@@ -1864,7 +1940,10 @@
         state.offline = !state.offline;
         if (!state.offline) {
           flushOfflineQueue();
-          if (supaReady) supaPullItems();
+          if (supaReady) {
+            supaPullItems();
+            supaPullObservations();
+          }
         } else {
           saveState();
           render();
@@ -2036,6 +2115,7 @@
         const store = $('receiptStore').value;
         const date = todayShort();
         state.store = store;
+        $('storeSelect').value = store;
         supaUpdateSession({ store_name: store });
 
         let uploadedReceiptPath = null;
@@ -2078,7 +2158,7 @@
             }
           }
 
-          state.observations.unshift({
+          const obsEntry = {
             id: 'o_' + uid(),
             productId: item.productId,
             parentId: item.parentId || null,
@@ -2088,18 +2168,22 @@
             unit: cat?.unit || 'unité',
             date,
             promo: Boolean(line.promo)
-          });
+          };
+          state.observations.unshift(obsEntry);
 
           if (sb && supaReady && !state.offline) {
             try {
-              await sb.from('price_observations').insert({
+              const { data: insertedObs } = await sb.from('price_observations').insert({
                 household_id: activeHouseholdId,
                 store_name: store,
                 raw_label: displayName(item),
                 price_paid: finalPrice,
                 is_promo: Boolean(line.promo),
                 receipt_path: uploadedReceiptPath
-              });
+              }).select().single();
+              if (insertedObs && insertedObs.id) {
+                obsEntry.id = insertedObs.id;
+              }
             } catch (err) {
               console.warn('price_observations insert error:', err);
             }
