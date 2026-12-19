@@ -1316,8 +1316,14 @@
 
         try {
           if (authMode === 'login') {
-            const { error } = await sb.auth.signInWithPassword({ email, password });
+            const { data, error } = await sb.auth.signInWithPassword({ email, password });
             if (error) throw error;
+            if (data?.user) {
+              currentUser = data.user;
+              const lastHh = localStorage.getItem('simplyhome_last_household');
+              if (lastHh) await enterSpace(lastHh);
+              else await enterLobby();
+            }
           } else {
             const { data, error } = await sb.auth.signUp({ email, password });
             if (error) throw error;
