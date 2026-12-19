@@ -1687,8 +1687,13 @@
           .eq('session_id', supaSessionId)
           .order('created_at', { ascending: false });
 
-        if (!error && Array.isArray(data)) {
-          state.items = data.map((row) => ({
+        if (error) {
+          console.warn('supaPullItems error:', error);
+          return;
+        }
+        if (Array.isArray(data)) {
+          const pendingLocal = state.items.filter((i) => i._pendingInsert);
+          const remoteItems = data.map((row) => ({
             id: row.id,
             productId: row.product_id || null,
             parentId: row.parent_id || null,
@@ -1701,6 +1706,9 @@
             isNew: Boolean(row.is_new),
             urgentInQueue: Boolean(row.added_in_checkout)
           }));
+          const remoteLabels = new Set(remoteItems.map((r) => displayName(r).toLowerCase()));
+          const keepPending = pendingLocal.filter((p) => !remoteLabels.has(displayName(p).toLowerCase()));
+          state.items = [...keepPending, ...remoteItems];
           saveState();
           render();
         }
@@ -1749,7 +1757,12 @@
       }
 
       async function supaInsertItem(item) {
-        if (!sb || !supaReady || !supaSessionId || state.offline) return;
+        if (!sb || !supaReady || !supaSessionId || state.offline) {
+          state.pendingQueue.push({ ...item });
+          saveState();
+          return;
+        }
+        item._pendingInsert = true;
         try {
           const payload = {
             session_id: supaSessionId,
@@ -1764,13 +1777,22 @@
             price_source: item.priceSource || 'none'
           };
           const { data, error } = await sb.from('session_items').insert(payload).select().single();
-          if (!error && data && data.id) {
+          if (error) {
+            item._pendingInsert = false;
+            console.warn('supaInsertItem error:', error);
+            showToast('Erreur sync ajout : ' + (error.message || 'RLS / droits'));
+            return;
+          }
+          if (data && data.id) {
             item.id = data.id;
+            item._pendingInsert = false;
             saveState();
             render();
           }
         } catch (err) {
+          item._pendingInsert = false;
           console.warn('supaInsertItem error:', err);
+          showToast('Erreur réseau ajout : ' + (err?.message || 'échec'));
         }
       }
 
@@ -2093,6 +2115,7 @@
           $('syncLabel').textContent = `Hors ligne (${state.pendingQueue.length})`;
         } else if (supaReady) {
           $('syncLabel').textContent = 'Supabase · Temps réel';
+          $('btnToggleOffline').title = `Session: ${supaSessionId || '-'} | Foyer: ${activeHouseholdId || '-'}`;
         } else if (hasSupabase) {
           $('syncLabel').textContent = 'Foyer non lié';
         } else {
