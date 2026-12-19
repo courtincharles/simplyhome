@@ -941,7 +941,10 @@
               <button type="submit" class="btn btn-primary" style="padding:0 16px;font-size:16px;">+</button>
             </form>
             <div id="suggestionsBox" class="suggestions hidden"></div>
-            <div class="chips-label">Catalogue évolutif (parent + variantes)</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;margin-bottom:6px;">
+              <div class="chips-label" style="margin:0;">Catalogue évolutif (parent + variantes)</div>
+              <button type="button" id="btnOpenCatalogModal" class="btn" style="padding:4px 9px;font-size:11px;">⚙️ Gérer</button>
+            </div>
             <div id="catalogChips" class="chips"></div>
           </div>
 
@@ -1080,6 +1083,22 @@
       </div>
     </div>
   </div>
+
+    <!-- MODALE GESTION DU CATALOGUE -->
+    <div id="catalogModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <strong style="font-size:15px;">Gérer le catalogue</strong>
+            <div style="font-size:12px;color:var(--muted);">Renommer ou supprimer définitivement un produit (faute d’orthographe)</div>
+          </div>
+          <button type="button" class="btn" data-close="catalogModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="catalogModalList" class="item-list"></div>
+        </div>
+      </div>
+    </div>
 
     <!-- TOAST ANNULER (3s) -->
     <div id="toast" class="toast hidden">
@@ -2362,10 +2381,13 @@
         const parentMatch = state.catalog.find((c) => !c.parentId && q.startsWith(c.name.toLowerCase() + ' '));
 
         let html = matches.map((m) => `
-          <button type="button" class="suggestion-btn" data-suggest-id="${esc(m.id)}">
-            <strong>${esc(m.name)}</strong>
-            <span style="color:var(--muted);">${fmtEur(m.lastPrice)}</span>
-          </button>
+          <div class="suggestion-btn" style="padding:4px 6px 4px 10px;">
+            <button type="button" data-suggest-id="${esc(m.id)}" style="flex:1;background:none;border:none;text-align:left;padding:4px 0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong>${esc(m.name)}</strong>
+              <span style="color:var(--muted);">${fmtEur(m.lastPrice)}</span>
+            </button>
+            <button type="button" class="btn btn-ghost-danger" data-del-catalog="${esc(m.id)}" title="Supprimer du catalogue">🗑️</button>
+          </div>
         `).join('');
 
         if (!exact) {
@@ -2781,7 +2803,83 @@
           .subscribe();
       }
 
-            async function bootAuth() {
+            function deleteCatalogProduct(prodId) {
+        const prod = findCatalogProduct(prodId);
+        if (!prod) return;
+        const ok = window.confirm(`Supprimer définitivement « ${prod.name} » du catalogue ? Il n’apparaîtra plus dans les suggestions ni les puces.`);
+        if (!ok) return;
+
+        state.catalog = state.catalog.filter((c) => c.id !== prodId);
+        state.catalog.forEach((c) => {
+          if (c.parentId === prodId) c.parentId = null;
+        });
+        state.items.forEach((it) => {
+          if (it.productId === prodId) it.productId = null;
+          if (it.parentId === prodId) it.parentId = null;
+        });
+
+        saveState();
+        render();
+        renderCatalogModal();
+        showToast(`« ${prod.name} » supprimé du catalogue`);
+      }
+
+      function renderCatalogModal() {
+        if (!state.catalog.length) {
+          $('catalogModalList').innerHTML = '<div class="empty-box">Aucun produit dans le catalogue.</div>';
+          return;
+        }
+        $('catalogModalList').innerHTML = state.catalog.map((c) => `
+          <div class="space-row">
+            <div style="min-width:0;">
+              <strong>${esc(c.name)}</strong>
+              <div style="font-size:11px;color:var(--muted);">Dernier : ${fmtEur(c.lastPrice)}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="btn" data-rename-catalog="${esc(c.id)}">✏️</button>
+              <button type="button" class="btn btn-ghost-danger" data-del-catalog="${esc(c.id)}" title="Supprimer définitivement">🗑️</button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      $('btnOpenCatalogModal').addEventListener('click', () => {
+        renderCatalogModal();
+        $('catalogModal').classList.remove('hidden');
+      });
+
+      $('catalogModalList').addEventListener('click', (e) => {
+        const delBtn = e.target.closest('[data-del-catalog]');
+        if (delBtn) {
+          deleteCatalogProduct(delBtn.dataset.delCatalog);
+          return;
+        }
+        const renBtn = e.target.closest('[data-rename-catalog]');
+        if (renBtn) {
+          const prod = findCatalogProduct(renBtn.dataset.renameCatalog);
+          if (!prod) return;
+          const nextName = window.prompt('Corriger le nom du produit :', prod.name);
+          if (nextName && nextName.trim()) {
+            prod.name = nextName.trim();
+            saveState();
+            render();
+            renderCatalogModal();
+            showToast('Produit corrigé dans le catalogue');
+          }
+        }
+      });
+
+      $('suggestionsBox').addEventListener('click', (e) => {
+        const delBtn = e.target.closest('[data-del-catalog]');
+        if (delBtn) {
+          e.stopPropagation();
+          deleteCatalogProduct(delBtn.dataset.delCatalog);
+          $('shoppingInput').dispatchEvent(new Event('input'));
+          return;
+        }
+      });
+
+      async function bootAuth() {
         if (!sb) {
           setAuthMessage('error', 'Supabase non configuré dans config.js.');
           screen = 'auth';
