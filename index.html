@@ -1768,13 +1768,13 @@
             session_id: supaSessionId,
             label: displayName(item),
             base_label: item.baseLabel,
-            custom_label: item.customLabel || null,
-            note: item.note || null,
             in_cart: Boolean(item.inCart),
             is_new: Boolean(item.isNew),
             added_in_checkout: Boolean(item.urgentInQueue),
             estimated_price: typeof item.manualPrice === 'number' ? item.manualPrice : null,
-            price_source: item.priceSource || 'none'
+            price_source: item.priceSource || 'none',
+            conflict_status: 'none',
+            position: 0
           };
           const { data, error } = await sb.from('session_items').insert(payload).select().single();
           if (error) {
@@ -1802,8 +1802,7 @@
         try {
           await sb.from('session_items').update({
             label: displayName(item),
-            custom_label: item.customLabel || null,
-            note: item.note || null,
+            base_label: item.baseLabel,
             in_cart: Boolean(item.inCart),
             is_new: Boolean(item.isNew),
             added_in_checkout: Boolean(item.urgentInQueue),
