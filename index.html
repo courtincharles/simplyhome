@@ -1,1 +1,290 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>SimplyHome</title>
+  <script src="./config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { --bg:#0f1115; --card:#181b22; --text:#f3f4f6; --muted:#9ca3af; --accent:#22c55e; --warn:#f59e0b; --danger:#ef4444; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); padding:16px 16px 96px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:14px; }
+    .badge { font-size:12px; padding:4px 8px; border-radius:999px; background:var(--card); color:var(--muted); }
+    .tabs { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; }
+    button { border:0; border-radius:10px; padding:10px 12px; font-weight:600; cursor:pointer; background:var(--card); color:var(--text); }
+    button.active { background:var(--accent); color:#052e16; }
+    .row { display:flex; gap:8px; margin-bottom:12px; }
+    input, select { flex:1; border:1px solid #2b303c; border-radius:10px; padding:10px 12px; background:var(--card); color:var(--text); }
+    ul { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }
+    li { display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--card); padding:10px 12px; border-radius:12px; }
+    .meta { font-size:12px; color:var(--muted); }
+    .shake { animation: shake .45s ease; border:1px solid var(--warn); }
+    @keyframes shake {
+      0%,100%{transform:translateX(0)} 20%{transform:translateX(-7px)} 40%{transform:translateX(7px)} 60%{transform:translateX(-5px)} 80%{transform:translateX(5px)}
+    }
+    .toast { position:fixed; left:16px; right:16px; bottom:16px; background:#1f2937; border:1px solid #374151; padding:12px 14px; border-radius:12px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+    .card { background:var(--card); padding:12px; border-radius:12px; margin-top:16px; display:flex; flex-direction:column; gap:8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1 style="margin:0;font-size:20px;">SimplyHome</h1>
+      <div id="status" class="badge">Connexion...</div>
+    </div>
+    <select id="storeSelect" style="max-width:140px;">
+      <option value="Leclerc">Leclerc</option>
+      <option value="Carrefour">Carrefour</option>
+      <option value="Lidl">Lidl</option>
+      <option value="Intermarché">Intermarché</option>
+    </select>
+  </header>
 
+  <div class="tabs">
+    <button id="tabShopping" class="active">Liste / Caddie</button>
+    <button id="tabCheckout">En caisse / Oublis</button>
+  </div>
+
+  <form id="addForm" class="row">
+    <input id="itemInput" placeholder="Ajouter un article ou oubli..." required />
+    <input id="priceInput" type="number" step="0.01" placeholder="Prix €" style="max-width:92px;" />
+    <button type="submit" class="active">+</button>
+  </form>
+
+  <ul id="itemsList"></ul>
+
+  <div class="card">
+    <strong>Ticket de caisse (photo + prix)</strong>
+    <input id="receiptFile" type="file" accept="image/*" capture="environment" />
+    <button id="uploadReceiptBtn" type="button">Envoyer le ticket</button>
+    <div id="receiptMsg" class="meta"></div>
+  </div>
+
+  <div id="toast" class="toast" style="display:none;">
+    <span id="toastText"></span>
+    <button id="undoBtn" type="button">Annuler</button>
+  </div>
+
+  <script>
+    const cfg = window.SIMPLYHOME_CONFIG || {};
+    const hasSupabase = Boolean(window.supabase && cfg.supabaseUrl && cfg.supabasePublishableKey && cfg.householdId);
+    const sb = hasSupabase ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabasePublishableKey) : null;
+
+    const LOCAL_KEY = "simplyhome_fallback_v1";
+    let state = { session: null, items: [], mode: "shopping", lastDeleted: null, undoTimer: null };
+
+    const $ = (id) => document.getElementById(id);
+    const setStatus = (t) => { $("status").textContent = t; };
+
+    function saveLocal() {
+      localStorage.setItem(LOCAL_KEY, JSON.stringify({ mode: state.mode, items: state.items, store: $("storeSelect").value }));
+    }
+    function loadLocal() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(LOCAL_KEY) || "null");
+        if (raw) { state.mode = raw.mode || "shopping"; state.items = raw.items || []; $("storeSelect").value = raw.store || "Leclerc"; }
+      } catch (_) {}
+    }
+
+    function computeFinalPrice(item) {
+      if (item.conflict_status === "resolved" && item.final_price != null) return Number(item.final_price);
+      if (item.receipt_price != null) return Number(item.receipt_price);
+      if (item.estimated_price != null) return Number(item.estimated_price);
+      return null;
+    }
+
+    function render(highlightId = null) {
+      $("tabShopping").classList.toggle("active", state.mode === "shopping");
+      $("tabCheckout").classList.toggle("active", state.mode === "checkout");
+      const list = $("itemsList");
+      list.innerHTML = "";
+      for (const item of state.items) {
+        const li = document.createElement("li");
+        if (highlightId && item.id === highlightId && state.mode === "checkout") li.classList.add("shake");
+        const price = computeFinalPrice(item);
+        const src = item.receipt_price != null ? "ticket" : (item.estimated_price != null ? "estimé" : "—");
+        li.innerHTML = `
+          <div>
+            <div><input type="checkbox" ${item.in_cart ? "checked" : ""} data-toggle="${item.id}" /> <strong>${item.label}</strong></div>
+            <div class="meta">${price != null ? price.toFixed(2) + " €" : "Prix à saisir"} · source: ${src}${item.added_in_checkout ? " · ajout caisse" : ""}</div>
+          </div>
+          <button data-del="${item.id}" title="Supprimer">✕</button>
+        `;
+        list.appendChild(li);
+      }
+      saveLocal();
+    }
+
+    async function ensureSession() {
+      if (!sb) { setStatus("Mode local (hors ligne)"); loadLocal(); render(); return; }
+      const { data: existing } = await sb
+        .from("shopping_sessions")
+        .select("*")
+        .eq("household_id", cfg.householdId)
+        .order("updated_at", { ascending: false })
+        .limit(1);
+
+      if (existing && existing.length) {
+        state.session = existing[0];
+      } else {
+        const { data: created, error } = await sb
+          .from("shopping_sessions")
+          .insert({ household_id: cfg.householdId, store_name: $("storeSelect").value, mode: "shopping" })
+          .select()
+          .single();
+        if (error) { setStatus("Erreur session"); loadLocal(); render(); return; }
+        state.session = created;
+      }
+      state.mode = state.session.mode || "shopping";
+      $("storeSelect").value = state.session.store_name || "Leclerc";
+      setStatus("Connecté · Temps réel");
+      await refreshItems();
+      subscribeRealtime();
+    }
+
+    async function refreshItems() {
+      if (!sb || !state.session) return;
+      const { data } = await sb
+        .from("session_items")
+        .select("*")
+        .eq("session_id", state.session.id)
+        .order("created_at", { ascending: true });
+      state.items = data || [];
+      render();
+    }
+
+    function subscribeRealtime() {
+      if (!sb || !state.session) return;
+      sb.channel("simplyhome-live")
+        .on("postgres_changes", { event: "*", schema: "public", table: "session_items", filter: `session_id=eq.${state.session.id}` }, (payload) => {
+          const addedId = payload.eventType === "INSERT" ? payload.new?.id : null;
+          refreshItems().then(() => { if (addedId) render(addedId); });
+        })
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "shopping_sessions", filter: `id=eq.${state.session.id}` }, (payload) => {
+          state.session = payload.new;
+          state.mode = payload.new.mode;
+          render();
+        })
+        .subscribe();
+    }
+
+    async function setMode(nextMode) {
+      state.mode = nextMode;
+      render();
+      if (sb && state.session) {
+        await sb.from("shopping_sessions").update({ mode: nextMode, updated_at: new Date().toISOString() }).eq("id", state.session.id);
+      }
+    }
+
+    $("tabShopping").onclick = () => setMode("shopping");
+    $("tabCheckout").onclick = () => setMode("checkout");
+
+    $("storeSelect").onchange = async () => {
+      saveLocal();
+      if (sb && state.session) {
+        await sb.from("shopping_sessions").update({ store_name: $("storeSelect").value }).eq("id", state.session.id);
+      }
+    };
+
+    $("addForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const label = $("itemInput").value.trim();
+      if (!label) return;
+      const rawPrice = $("priceInput").value;
+      const estimated = rawPrice !== "" ? Number(rawPrice) : null;
+      const inCheckout = state.mode === "checkout";
+
+      const payload = {
+        session_id: state.session?.id || "local",
+        label,
+        base_label: label.toLowerCase(),
+        in_cart: false,
+        is_new: true,
+        added_in_checkout: inCheckout,
+        estimated_price: estimated,
+        price_source: estimated != null ? "manual_estimate" : "none"
+      };
+
+      $("itemInput").value = "";
+      $("priceInput").value = "";
+
+      if (sb && state.session) {
+        const { data, error } = await sb.from("session_items").insert(payload).select().single();
+        if (!error && data) {
+          state.items.push(data);
+          render(inCheckout ? data.id : null);
+          if (inCheckout) {
+            await sb.from("shopping_sessions").update({ alert_seq: (state.session.alert_seq || 0) + 1 }).eq("id", state.session.id);
+          }
+          return;
+        }
+      }
+      payload.id = crypto.randomUUID();
+      state.items.push(payload);
+      render(inCheckout ? payload.id : null);
+    };
+
+    $("itemsList").onclick = async (e) => {
+      const toggleId = e.target.dataset.toggle;
+      const delId = e.target.dataset.del;
+      if (toggleId) {
+        const target = state.items.find((i) => i.id === toggleId);
+        if (!target) return;
+        target.in_cart = !target.in_cart;
+        render();
+        if (sb && state.session) await sb.from("session_items").update({ in_cart: target.in_cart }).eq("id", toggleId);
+      }
+      if (delId) {
+        const idx = state.items.findIndex((i) => i.id === delId);
+        if (idx === -1) return;
+        const [removed] = state.items.splice(idx, 1);
+        state.lastDeleted = { item: removed, idx };
+        render();
+        showUndoToast(`"${removed.label}" supprimé`);
+        if (sb && state.session) await sb.from("session_items").delete().eq("id", delId);
+      }
+    };
+
+    function showUndoToast(text) {
+      $("toastText").textContent = text;
+      $("toast").style.display = "flex";
+      clearTimeout(state.undoTimer);
+      state.undoTimer = setTimeout(() => { $("toast").style.display = "none"; state.lastDeleted = null; }, 5000);
+    }
+
+    $("undoBtn").onclick = async () => {
+      if (!state.lastDeleted) return;
+      const { item, idx } = state.lastDeleted;
+      state.items.splice(idx, 0, item);
+      state.lastDeleted = null;
+      $("toast").style.display = "none";
+      render();
+      if (sb && state.session) {
+        const { id, created_at, ...rest } = item;
+        await sb.from("session_items").insert(rest);
+      }
+    };
+
+    $("uploadReceiptBtn").onclick = async () => {
+      const file = $("receiptFile").files?.[0];
+      if (!file) { $("receiptMsg").textContent = "Choisis d'abord une photo."; return; }
+      if (!sb) { $("receiptMsg").textContent = "Supabase non connecté."; return; }
+      const path = `${cfg.householdId}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      const { error } = await sb.storage.from(cfg.receiptsBucket || "receipts").upload(path, file, { upsert: false });
+      if (error) { $("receiptMsg").textContent = "Échec upload : " + error.message; return; }
+      await sb.from("price_observations").insert({
+        household_id: cfg.householdId,
+        store_name: $("storeSelect").value,
+        raw_label: "Ticket importé",
+        price_paid: 0,
+        receipt_path: path
+      });
+      $("receiptMsg").textContent = "Ticket enregistré dans receipts.";
+    };
+
+    ensureSession();
+  </script>
+</body>
+</html>
