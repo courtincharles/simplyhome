@@ -2892,10 +2892,10 @@
             if (sb && activeHouseholdId && !state.offline) {
               try {
                 const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(prod.id));
-                const productsTable = sb.from('products').update({ name: trimmedName }).eq('household_id', activeHouseholdId);
+                const productsQuery = sb.from('products').update({ name: trimmedName }).eq('household_id', activeHouseholdId);
                 const { error } = isUuid
-                  ? await productsTable.eq('id', prod.id)
-                  : await productsTable.ilike('name', oldName);
+                  ? await productsQuery.eq('id', prod.id)
+                  : await productsQuery.ilike('name', oldName);
                 if (error) console.warn('products update error:', error);
               } catch (err) {
                 console.warn('products update error:', err);
