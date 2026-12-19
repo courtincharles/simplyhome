@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>SimplyHome Courses</title>
+  <script src="./config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       --bg: #f3f4f6;
@@ -730,7 +732,7 @@
           <span id="storeLabel" style="font-weight:700;">Leclerc</span>
           <button type="button" id="btnToggleOffline" class="sync-pill">
             <span class="dot"></span>
-            <span id="syncLabel">En ligne</span>
+            <span id="syncLabel">Connexion...</span>
           </button>
         </div>
       </div>
@@ -950,6 +952,14 @@
       const STORAGE_KEY = 'simplyhome_courses_v3';
       const TOLERANCE = 0.05;
 
+      // --- INTÉGRATION SUPABASE ---
+      const cfg = window.SIMPLYHOME_CONFIG || {};
+      const hasSupabase = Boolean(window.supabase && cfg.supabaseUrl && cfg.supabasePublishableKey && cfg.householdId);
+      const sb = hasSupabase ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabasePublishableKey) : null;
+      let supaSessionId = null;
+      let supaReady = false;
+      let selectedReceiptFile = null;
+
       const BASE_CATALOG = [
         { id: 'p_pomme', name: 'Pomme', parentId: null, unit: 'kg', lastPrice: 2.75, lastDate: '12/12', lastStore: 'Leclerc' },
         { id: 'p_pomme_golden', name: 'Pomme Golden', parentId: 'p_pomme', unit: 'kg', lastPrice: 2.65, lastDate: '12/12', lastStore: 'Lidl' },
@@ -980,9 +990,9 @@
 
       function createInitialState() {
         return {
-          mode: 'shopping', // 'shopping' | 'checkout'
-          secondaryView: null, // null | 'prices' | 'comparator'
-          activeTab: 'liste', // 'liste' | 'caddie'
+          mode: 'shopping',
+          secondaryView: null,
+          activeTab: 'liste',
           store: 'Leclerc',
           offline: false,
           pendingQueue: [],
@@ -1022,6 +1032,180 @@
       }
 
       const $ = (id) => document.getElementById(id);
+
+      // --- FONCTIONS SUPABASE ---
+      async function supaInit() {
+        if (!sb) {
+          render();
+          return;
+        }
+        try {
+          const { data: existing, error: selErr } = await sb
+            .from('shopping_sessions')
+            .select('*')
+            .eq('household_id', cfg.householdId)
+            .order('updated_at', { ascending: false })
+            .limit(1);
+
+          if (selErr) throw selErr;
+
+          if (existing && existing.length > 0) {
+            supaSessionId = existing[0].id;
+            state.mode = existing[0].mode || state.mode;
+            state.store = existing[0].store_name || state.store;
+            if (typeof existing[0].alert_seq === 'number') {
+              state.alertSeq = Math.max(state.alertSeq, existing[0].alert_seq);
+            }
+          } else {
+            const { data: created, error: insErr } = await sb
+              .from('shopping_sessions')
+              .insert({
+                household_id: cfg.householdId,
+                store_name: state.store,
+                mode: state.mode,
+                alert_seq: state.alertSeq
+              })
+              .select()
+              .single();
+            if (insErr) throw insErr;
+            supaSessionId = created.id;
+          }
+
+          supaReady = true;
+          await supaPullItems();
+          supaSubscribe();
+          saveState();
+          render();
+        } catch (err) {
+          console.warn('Supabase init fallback local:', err?.message || err);
+          supaReady = false;
+          render();
+        }
+      }
+
+      async function supaPullItems() {
+        if (!sb || !supaSessionId) return;
+        const { data, error } = await sb
+          .from('session_items')
+          .select('*')
+          .eq('session_id', supaSessionId)
+          .order('created_at', { ascending: false });
+
+        if (!error && Array.isArray(data)) {
+          state.items = data.map((row) => ({
+            id: row.id,
+            productId: row.product_id || null,
+            parentId: row.parent_id || null,
+            baseLabel: row.base_label || row.label || 'Article',
+            customLabel: row.custom_label || '',
+            note: row.note || '',
+            manualPrice: row.estimated_price != null ? Number(row.estimated_price) : (row.manual_price != null ? Number(row.manual_price) : null),
+            priceSource: row.price_source || 'none',
+            inCart: Boolean(row.in_cart),
+            isNew: Boolean(row.is_new),
+            urgentInQueue: Boolean(row.added_in_checkout)
+          }));
+          saveState();
+          render();
+        }
+      }
+
+      async function supaUpdateSession(patch) {
+        if (!sb || !supaReady || !supaSessionId || state.offline) return;
+        try {
+          await sb
+            .from('shopping_sessions')
+            .update({ ...patch, updated_at: new Date().toISOString() })
+            .eq('id', supaSessionId);
+        } catch (err) {
+          console.warn('supaUpdateSession error:', err);
+        }
+      }
+
+      async function supaInsertItem(item) {
+        if (!sb || !supaReady || !supaSessionId || state.offline) return;
+        try {
+          const payload = {
+            session_id: supaSessionId,
+            label: displayName(item),
+            base_label: item.baseLabel,
+            custom_label: item.customLabel || null,
+            note: item.note || null,
+            in_cart: Boolean(item.inCart),
+            is_new: Boolean(item.isNew),
+            added_in_checkout: Boolean(item.urgentInQueue),
+            estimated_price: typeof item.manualPrice === 'number' ? item.manualPrice : null,
+            price_source: item.priceSource || 'none'
+          };
+          const { data, error } = await sb.from('session_items').insert(payload).select().single();
+          if (!error && data && data.id) {
+            item.id = data.id;
+            saveState();
+            render();
+          }
+        } catch (err) {
+          console.warn('supaInsertItem error:', err);
+        }
+      }
+
+      async function supaUpdateItem(item) {
+        if (!sb || !supaReady || !supaSessionId || state.offline) return;
+        if (String(item.id).startsWith('id_')) return;
+        try {
+          await sb.from('session_items').update({
+            label: displayName(item),
+            custom_label: item.customLabel || null,
+            note: item.note || null,
+            in_cart: Boolean(item.inCart),
+            is_new: Boolean(item.isNew),
+            added_in_checkout: Boolean(item.urgentInQueue),
+            estimated_price: typeof item.manualPrice === 'number' ? item.manualPrice : null,
+            price_source: item.priceSource || 'none'
+          }).eq('id', item.id);
+        } catch (err) {
+          console.warn('supaUpdateItem error:', err);
+        }
+      }
+
+      async function supaDeleteItem(id) {
+        if (!sb || !supaReady || !supaSessionId || state.offline) return;
+        if (String(id).startsWith('id_')) return;
+        try {
+          await sb.from('session_items').delete().eq('id', id);
+        } catch (err) {
+          console.warn('supaDeleteItem error:', err);
+        }
+      }
+
+      function supaSubscribe() {
+        if (!sb || !supaSessionId) return;
+        sb.channel('simplyhome-live')
+          .on('postgres_changes', {
+            event: '*',
+            schema: 'public',
+            table: 'session_items',
+            filter: `session_id=eq.${supaSessionId}`
+          }, () => {
+            if (!state.offline) supaPullItems();
+          })
+          .on('postgres_changes', {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'shopping_sessions',
+            filter: `id=eq.${supaSessionId}`
+          }, (payload) => {
+            if (state.offline) return;
+            const row = payload.new || {};
+            if (row.mode) state.mode = row.mode;
+            if (row.store_name) state.store = row.store_name;
+            if (typeof row.alert_seq === 'number' && row.alert_seq > state.alertSeq) {
+              state.alertSeq = row.alert_seq;
+            }
+            saveState();
+            render();
+          })
+          .subscribe();
+      }
 
       function showToast(msg, onUndo) {
         undoAction = onUndo || null;
@@ -1088,13 +1272,16 @@
         state.items.unshift(item);
         if (item.urgentInQueue) {
           state.alertSeq += 1;
+          supaUpdateSession({ alert_seq: state.alertSeq });
         } else {
           state.mode = 'shopping';
           state.secondaryView = null;
           state.activeTab = 'liste';
+          supaUpdateSession({ mode: 'shopping' });
         }
         saveState();
         render();
+        supaInsertItem(item);
       }
 
       function flushOfflineQueue() {
@@ -1102,8 +1289,10 @@
         const queued = state.pendingQueue.splice(0);
         queued.forEach((item) => {
           state.items.unshift(item);
+          supaInsertItem(item);
           if (item.urgentInQueue && state.mode === 'checkout') {
             state.alertSeq += 1;
+            supaUpdateSession({ alert_seq: state.alertSeq });
           }
         });
         saveState();
@@ -1130,16 +1319,20 @@
 
         if (state.mode === 'shopping' && remaining === 0 && inCart > 0 && Date.now() > state.autoCheckoutGuardUntil) {
           state.mode = 'checkout';
+          supaUpdateSession({ mode: 'checkout' });
           showToast('Liste terminée → En caisse', () => {
             item.inCart = prevCart;
             state.mode = prevMode;
             state.activeTab = prevTab;
             state.autoCheckoutGuardUntil = Date.now() + 2500;
+            supaUpdateItem(item);
+            supaUpdateSession({ mode: prevMode });
             saveState();
             render();
           });
         }
 
+        supaUpdateItem(item);
         saveState();
         render();
       }
@@ -1152,15 +1345,18 @@
         const prevTab = state.activeTab;
 
         state.items.splice(idx, 1);
+        supaDeleteItem(removed.id);
 
         const remaining = state.items.filter((i) => !i.inCart).length;
         const inCart = state.items.filter((i) => i.inCart).length;
 
         if (state.mode === 'shopping' && remaining === 0 && inCart > 0 && Date.now() > state.autoCheckoutGuardUntil) {
           state.mode = 'checkout';
+          supaUpdateSession({ mode: 'checkout' });
         } else if (state.mode === 'checkout' && state.items.length === 0) {
           state.mode = 'shopping';
           state.activeTab = 'liste';
+          supaUpdateSession({ mode: 'shopping' });
         }
 
         saveState();
@@ -1170,6 +1366,8 @@
           state.mode = prevMode;
           state.activeTab = prevTab;
           state.autoCheckoutGuardUntil = Date.now() + 2500;
+          supaInsertItem(removed);
+          supaUpdateSession({ mode: prevMode });
           saveState();
           render();
         });
@@ -1200,8 +1398,16 @@
 
         $('progressText').textContent = `${inCart.length} / ${state.items.length} dans le caddie`;
         $('storeLabel').textContent = state.store;
-        $('btnToggleOffline').classList.toggle('offline', state.offline);
-        $('syncLabel').textContent = state.offline ? `Hors ligne (${state.pendingQueue.length})` : 'En ligne';
+        $('btnToggleOffline').classList.toggle('offline', state.offline || !supaReady);
+        if (state.offline) {
+          $('syncLabel').textContent = `Hors ligne (${state.pendingQueue.length})`;
+        } else if (supaReady) {
+          $('syncLabel').textContent = 'Supabase · Temps réel';
+        } else if (hasSupabase) {
+          $('syncLabel').textContent = 'Mode local';
+        } else {
+          $('syncLabel').textContent = 'Local (config manquante)';
+        }
 
         document.querySelectorAll('[data-view="prices"], [data-view="comparator"]').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.view === state.secondaryView);
@@ -1506,6 +1712,7 @@
           item.manualPrice = Number(val.toFixed(2));
           item.priceSource = 'manual';
         }
+        supaUpdateItem(item);
         saveState();
         render();
       });
@@ -1522,15 +1729,20 @@
 
       $('tabListe').addEventListener('click', () => { state.activeTab = 'liste'; saveState(); render(); });
       $('tabCaddie').addEventListener('click', () => { state.activeTab = 'caddie'; saveState(); render(); });
-      $('btnGoCheckout').addEventListener('click', () => { state.mode = 'checkout'; state.secondaryView = null; saveState(); render(); });
-      $('btnLeaveQueue').addEventListener('click', () => { state.mode = 'shopping'; state.activeTab = 'liste'; state.autoCheckoutGuardUntil = Date.now() + 2500; saveState(); render(); });
-      $('btnLeaveQueueAlert').addEventListener('click', () => { state.mode = 'shopping'; state.activeTab = 'liste'; state.alertAckedSeq = state.alertSeq; saveState(); render(); });
+      $('btnGoCheckout').addEventListener('click', () => { state.mode = 'checkout'; state.secondaryView = null; supaUpdateSession({ mode: 'checkout' }); saveState(); render(); });
+      $('btnLeaveQueue').addEventListener('click', () => { state.mode = 'shopping'; state.activeTab = 'liste'; state.autoCheckoutGuardUntil = Date.now() + 2500; supaUpdateSession({ mode: 'shopping' }); saveState(); render(); });
+      $('btnLeaveQueueAlert').addEventListener('click', () => { state.mode = 'shopping'; state.activeTab = 'liste'; state.alertAckedSeq = state.alertSeq; supaUpdateSession({ mode: 'shopping' }); saveState(); render(); });
       $('btnAckAlert').addEventListener('click', () => { state.alertAckedSeq = state.alertSeq; saveState(); render(); });
 
       $('btnToggleOffline').addEventListener('click', () => {
         state.offline = !state.offline;
-        if (!state.offline) flushOfflineQueue();
-        else { saveState(); render(); }
+        if (!state.offline) {
+          flushOfflineQueue();
+          if (supaReady) supaPullItems();
+        } else {
+          saveState();
+          render();
+        }
       });
 
       $('btnToastUndo').addEventListener('click', () => {
@@ -1596,13 +1808,17 @@
           }
         }
         $('renameModal').classList.add('hidden');
+        supaUpdateItem(item);
         saveState();
         render();
       });
 
       $('btnRenameClear').addEventListener('click', () => {
         const item = state.items.find((i) => i.id === renameTargetId);
-        if (item) item.customLabel = '';
+        if (item) {
+          item.customLabel = '';
+          supaUpdateItem(item);
+        }
         $('renameModal').classList.add('hidden');
         saveState();
         render();
@@ -1680,6 +1896,7 @@
         $('receiptStore').value = state.store;
         $('receiptPreview').classList.add('hidden');
         $('receiptFile').value = '';
+        selectedReceiptFile = null;
         buildReceiptDraft(true);
         $('receiptModal').classList.remove('hidden');
       });
@@ -1689,6 +1906,7 @@
       $('receiptFile').addEventListener('change', (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        selectedReceiptFile = file;
         const url = URL.createObjectURL(file);
         $('receiptPreview').src = url;
         $('receiptPreview').classList.remove('hidden');
@@ -1706,20 +1924,36 @@
         renderReceiptDraft();
       });
 
-      $('btnApplyReceipt').addEventListener('click', () => {
+      $('btnApplyReceipt').addEventListener('click', async () => {
         const store = $('receiptStore').value;
         const date = todayShort();
         state.store = store;
+        supaUpdateSession({ store_name: store });
 
-        receiptDraft.forEach((line) => {
+        let uploadedReceiptPath = null;
+        if (selectedReceiptFile && sb && supaReady && !state.offline) {
+          try {
+            const safeName = selectedReceiptFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+            const path = `${cfg.householdId}/${Date.now()}-${safeName}`;
+            const { error: upErr } = await sb.storage
+              .from(cfg.receiptsBucket || 'receipts')
+              .upload(path, selectedReceiptFile, { upsert: false });
+            if (!upErr) uploadedReceiptPath = path;
+          } catch (err) {
+            console.warn('Upload ticket error:', err);
+          }
+        }
+
+        for (const line of receiptDraft) {
           const item = state.items.find((it) => it.id === line.itemId);
-          if (!item) return;
+          if (!item) continue;
           const finalPrice = (line.kind === 'conflict' && line.choice === 'manual' && typeof item.manualPrice === 'number')
             ? item.manualPrice
             : line.ticketPrice;
 
           item.manualPrice = finalPrice;
           item.priceSource = 'receipt';
+          supaUpdateItem(item);
 
           const cat = findCatalogProduct(item.productId);
           if (cat) {
@@ -1747,12 +1981,28 @@
             date,
             promo: Boolean(line.promo)
           });
-        });
+
+          if (sb && supaReady && !state.offline) {
+            try {
+              await sb.from('price_observations').insert({
+                household_id: cfg.householdId,
+                store_name: store,
+                raw_label: displayName(item),
+                price_paid: finalPrice,
+                is_promo: Boolean(line.promo),
+                receipt_path: uploadedReceiptPath
+              });
+            } catch (err) {
+              console.warn('price_observations insert error:', err);
+            }
+          }
+        }
 
         $('receiptModal').classList.add('hidden');
+        selectedReceiptFile = null;
         saveState();
         render();
-        showToast('Ticket réconcilié & comparateur mis à jour');
+        showToast(uploadedReceiptPath ? 'Ticket envoyé dans receipts & réconcilié' : 'Ticket réconcilié & comparateur mis à jour');
       });
 
       document.querySelectorAll('[data-close]').forEach((btn) => {
@@ -1770,6 +2020,7 @@
       });
 
       render();
+      supaInit();
     })();
   </script>
 </body>
