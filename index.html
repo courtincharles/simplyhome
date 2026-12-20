@@ -877,14 +877,10 @@
 
         <!-- Démarrer ses courses -->
         <button type="button" id="btnStartSolo" class="btn btn-primary" style="padding:13px;font-size:14px;">
-          🚀 Commencer ses courses
+          🚀 Commencer mes courses
         </button>
 
-        <!-- Espaces existants -->
-        <div id="lobbySpacesBlock" class="hidden">
-          <div class="section-title">Ou rejoindre un de mes espaces</div>
-          <div id="lobbySpacesList" class="item-list"></div>
-        </div>
+
       </div>
     </div>
 
@@ -1488,20 +1484,7 @@
 
 
 
-        if (mySpaces.length > 0) {
-          $('lobbySpacesBlock').classList.remove('hidden');
-          $('lobbySpacesList').innerHTML = mySpaces.map((sp) => `
-            <div class="space-row ${sp.id === activeHouseholdId ? 'active' : ''}">
-              <div style="min-width:0;">
-                <strong>${esc(sp.name)}</strong>
-                <div style="font-size:11px;color:var(--muted);">${esc(sp.role)}</div>
-              </div>
-              <button type="button" class="btn btn-primary" data-enter-space="${esc(sp.id)}">Ouvrir</button>
-            </div>
-          `).join('');
-        } else {
-          $('lobbySpacesBlock').classList.add('hidden');
-        }
+
       }
 
       async function enterLobby() {
@@ -1618,11 +1601,6 @@
       });
 
       $('lobbyGate').addEventListener('click', async (e) => {
-        const enterBtn = e.target.closest('[data-enter-space]');
-        if (enterBtn) {
-          await enterSpace(enterBtn.dataset.enterSpace);
-          return;
-        }
         const acceptBtn = e.target.closest('[data-accept-inv]');
         if (acceptBtn) {
           setLobbyMessage(null, '');
