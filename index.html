@@ -1015,7 +1015,7 @@
             <span id="membersCountBadge" class="members-pill" title="Membres dans l’espace">1</span>
             <span id="roomMembersList" style="font-size:11px;font-weight:700;color:var(--text);"></span>
             <span id="userEmailLabel" style="font-weight:600;display:none;"></span>
-            <select id="storeSelect" class="store-select" aria-label="Choisir l'enseigne">
+            <select id="storeSelect" class="store-select" aria-label="Choisir le magasin">
               <option value="Leclerc">Leclerc</option>
               <option value="Carrefour">Carrefour</option>
               <option value="Lidl">Lidl</option>
@@ -1026,6 +1026,7 @@
               <option value="Utile">Utile</option>
               <option value="Autre">Autre</option>
             </select>
+            <button type="button" id="btnAddStorePoint" class="btn" style="padding:4px 7px;font-size:11px;" title="Ajouter un point de vente précis (ex. Carrefour City Oberkampf)">+ Magasin</button>
             <button type="button" id="btnToggleOffline" class="sync-pill">
               <span class="dot"></span>
               <span id="syncLabel">Connexion...</span>
@@ -1505,6 +1506,7 @@
           activeTab: 'liste',
           store: 'Leclerc',
           caddieStore: 'Leclerc',
+          customStores: [],
           offline: false,
           pendingQueue: [],
           alertSeq: 0,
@@ -1527,6 +1529,7 @@
         const base = createInitialState();
         const merged = { ...base, ...(rawObj && typeof rawObj === 'object' ? rawObj : {}) };
         merged.catalog = Array.isArray(merged.catalog) ? merged.catalog : [];
+        merged.customStores = Array.isArray(merged.customStores) ? merged.customStores : [];
         merged.catalogStorePrices = (merged.catalogStorePrices && typeof merged.catalogStorePrices === 'object') ? merged.catalogStorePrices : {};
         merged.observations = Array.isArray(merged.observations) ? merged.observations : [];
         merged.items = Array.isArray(merged.items) ? merged.items : [];
@@ -2689,6 +2692,55 @@
       }
 
 
+      const DEFAULT_STORES = ['Leclerc', 'Carrefour', 'Lidl', 'Intermarché', 'Auchan', 'Casino', 'Monoprix', 'Utile', 'Autre'];
+
+      function getAllStores() {
+        const set = new Set(DEFAULT_STORES);
+        (Array.isArray(state.customStores) ? state.customStores : []).forEach((s) => {
+          const clean = String(s || '').trim();
+          if (clean) set.add(clean);
+        });
+        (Array.isArray(state.observations) ? state.observations : []).forEach((o) => {
+          const clean = String(o?.store || '').trim();
+          if (clean) set.add(clean);
+        });
+        return Array.from(set);
+      }
+
+      function syncAllStoreSelects() {
+        const stores = getAllStores();
+        const selectIds = ['storeSelect', 'caddieStoreSelect', 'renameStoreSelect', 'receiptStore', 'compStoreLeft', 'compStoreRight'];
+        selectIds.forEach((id) => {
+          const el = $(id);
+          if (!el) return;
+          const prev = el.value;
+          el.innerHTML = stores.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+          if (stores.includes(prev)) {
+            el.value = prev;
+          }
+        });
+      }
+
+      function promptAddStorePoint() {
+        const brand = window.prompt('Enseigne (ex. Carrefour City, Leclerc, Utile…) :', state.store || 'Carrefour City');
+        if (!brand || !brand.trim()) return;
+        const location = window.prompt('Ville / quartier / rue (ex. Oberkampf, Perpignan Nord…) :', '');
+        const cleanBrand = brand.trim();
+        const cleanLoc = (location || '').trim();
+        const fullLabel = cleanLoc ? `${cleanBrand} — ${cleanLoc}` : cleanBrand;
+
+        if (!Array.isArray(state.customStores)) state.customStores = [];
+        if (!state.customStores.includes(fullLabel) && !DEFAULT_STORES.includes(fullLabel)) {
+          state.customStores.push(fullLabel);
+        }
+        state.store = fullLabel;
+        state.caddieStore = fullLabel;
+        syncAllStoreSelects();
+        saveState();
+        render();
+        showToast(`Magasin ajouté : ${fullLabel}`);
+      }
+
       function normalizeStoreKey(store) {
         return String(store || 'Autre').trim();
       }
@@ -2912,6 +2964,7 @@
         const inCart = state.items.filter((i) => i.inCart);
 
         $('progressText').textContent = `${inCart.length} / ${state.items.length} dans le caddie`;
+        syncAllStoreSelects();
         if ($('storeSelect').value !== state.store) {
           $('storeSelect').value = state.store;
         }
@@ -3328,6 +3381,8 @@
         $('compTotalRight').parentElement.classList.toggle('is-expensive', rightTotalExp);
         renderAdminComparatorModeration();
       }
+
+      $('btnAddStorePoint').addEventListener('click', promptAddStorePoint);
 
       $('storeSelect').addEventListener('change', (e) => {
         state.store = e.target.value;
