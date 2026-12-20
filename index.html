@@ -890,23 +890,26 @@
     <!-- ÉCRAN 3 : APPLICATION PRINCIPALE -->
     <div id="appShell" class="hidden" style="display:flex;flex-direction:column;flex:1;">
       <header class="topbar">
-        <div class="topbar-row">
-          <div class="brand">
+        <div class="topbar-row" style="flex-wrap:nowrap;">
+          <div class="brand" style="flex:1 1 auto;">
             <div class="brand-badge">SH</div>
             <div style="min-width:0;flex:1;">
               <h1 class="brand-title">SimplyHome</h1>
               <p id="modeSubtitle" class="brand-sub">Mode 1 · Liste / Caddie</p>
             </div>
           </div>
-          <div class="nav-actions">
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
             <button type="button" class="btn" id="btnOpenSpaces">
               <span>Salle</span>
               <span id="inviteBadge" class="invite-dot hidden">0</span>
             </button>
-            <button type="button" class="btn" data-view="prices">Prix</button>
-            <button type="button" class="btn" data-view="comparator">Comparateur</button>
             <button type="button" class="btn" id="btnSignOut" title="Retourner en salle d’attente">Sortir</button>
           </div>
+        </div>
+        <div class="nav-actions" style="margin-top:8px;">
+          <button type="button" class="btn" data-view="back" id="btnNavListe">Liste</button>
+          <button type="button" class="btn" data-view="prices">Prix</button>
+          <button type="button" class="btn" data-view="comparator">Comparateur</button>
         </div>
 
         <div class="status-strip">
@@ -2182,6 +2185,8 @@
           $('syncLabel').textContent = 'Config manquante';
         }
 
+        const navListe = $('btnNavListe');
+        if (navListe) navListe.classList.toggle('active', !state.secondaryView);
         document.querySelectorAll('[data-view="prices"], [data-view="comparator"]').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.view === state.secondaryView);
         });
