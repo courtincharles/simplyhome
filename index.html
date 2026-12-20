@@ -1527,6 +1527,7 @@
           store: 'Leclerc',
           caddieStore: 'Leclerc',
           customStores: [],
+          geoStores: [],
           offline: false,
           pendingQueue: [],
           alertSeq: 0,
@@ -1550,6 +1551,7 @@
         const merged = { ...base, ...(rawObj && typeof rawObj === 'object' ? rawObj : {}) };
         merged.catalog = Array.isArray(merged.catalog) ? merged.catalog : [];
         merged.customStores = Array.isArray(merged.customStores) ? merged.customStores : [];
+        merged.geoStores = Array.isArray(merged.geoStores) ? merged.geoStores : [];
         merged.catalogStorePrices = (merged.catalogStorePrices && typeof merged.catalogStorePrices === 'object') ? merged.catalogStorePrices : {};
         merged.observations = Array.isArray(merged.observations) ? merged.observations : [];
         merged.items = Array.isArray(merged.items) ? merged.items : [];
@@ -2714,28 +2716,68 @@
 
       const DEFAULT_STORES = ['Leclerc', 'Carrefour', 'Lidl', 'Intermarché', 'Auchan', 'Casino', 'Monoprix', 'Utile', 'Autre'];
 
+      function haversineKm(lat1, lon1, lat2, lon2) {
+        const toRad = (d) => (d * Math.PI) / 180;
+        const R = 6371;
+        const dLat = toRad(lat2 - lat1);
+        const dLon = toRad(lon2 - lon1);
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+          Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function getGeoStoreOptions() {
+        const list = Array.isArray(state.geoStores) ? [...state.geoStores] : [];
+        return list
+          .filter((g) => g && g.label)
+          .sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
+      }
+
       function getAllStores() {
-        const set = new Set(DEFAULT_STORES);
+        const geo = getGeoStoreOptions().map((g) => g.label);
+        const extra = new Set();
         (Array.isArray(state.customStores) ? state.customStores : []).forEach((s) => {
           const clean = String(s || '').trim();
-          if (clean) set.add(clean);
+          if (clean && !geo.includes(clean)) extra.add(clean);
+        });
+        DEFAULT_STORES.forEach((s) => {
+          if (!geo.includes(s)) extra.add(s);
         });
         (Array.isArray(state.observations) ? state.observations : []).forEach((o) => {
           const clean = String(o?.store || '').trim();
-          if (clean) set.add(clean);
+          if (clean && !geo.includes(clean)) extra.add(clean);
         });
-        return Array.from(set);
+        return [...geo, ...Array.from(extra)];
       }
 
       function syncAllStoreSelects() {
-        const stores = getAllStores();
+        const geoOptions = getGeoStoreOptions();
+        const geoLabels = new Set(geoOptions.map((g) => g.label));
+        const otherStores = getAllStores().filter((s) => !geoLabels.has(s));
+
         const selectIds = ['storeSelect', 'caddieStoreSelect', 'renameStoreSelect', 'receiptStore', 'compStoreLeft', 'compStoreRight'];
         selectIds.forEach((id) => {
           const el = $(id);
           if (!el) return;
           const prev = el.value;
-          el.innerHTML = stores.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
-          if (stores.includes(prev)) {
+          let html = '';
+          if (geoOptions.length > 0) {
+            html += `<optgroup label="Autour de vous (≤ 50 km, plus proche au plus loin)">`;
+            html += geoOptions
+              .map((g) => `<option value="${esc(g.label)}">${esc(g.label)}, ${Number(g.distanceKm).toFixed(1)} km</option>`)
+              .join('');
+            html += `</optgroup>`;
+            html += `<optgroup label="Autres enseignes">`;
+            html += otherStores.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+            html += `</optgroup>`;
+          } else {
+            html = otherStores.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+          }
+          el.innerHTML = html;
+          const allValues = new Set([...geoLabels, ...otherStores]);
+          if (allValues.has(prev)) {
             el.value = prev;
           }
         });
@@ -2767,13 +2809,13 @@
           showToast('Géolocalisation non supportée sur cet appareil');
           return;
         }
-        showToast('Recherche des enseignes autour de vous…');
+        showToast('Recherche des enseignes dans un rayon de 50 km…');
         navigator.geolocation.getCurrentPosition(
           async (pos) => {
             const { latitude, longitude } = pos.coords;
             try {
-              const radius = 2500;
-              const query = `[out:json][timeout:12];(node["shop"~"supermarket|convenience|hypermarket"](around:${radius},${latitude},${longitude});way["shop"~"supermarket|convenience|hypermarket"](around:${radius},${latitude},${longitude}););out center 25;`;
+              const radius = 50000;
+              const query = `[out:json][timeout:20];(node["shop"~"supermarket|convenience|hypermarket"](around:${radius},${latitude},${longitude});way["shop"~"supermarket|convenience|hypermarket"](around:${radius},${latitude},${longitude}););out center 80;`;
               const resp = await fetch('https://overpass-api.de/api/interpreter', {
                 method: 'POST',
                 body: query
@@ -2782,58 +2824,52 @@
               const data = await resp.json();
               const elements = Array.isArray(data?.elements) ? data.elements : [];
 
-              const labels = [];
+              const entries = [];
               const seen = new Set();
               for (const el of elements) {
                 const tags = el.tags || {};
                 const brand = String(tags.brand || tags.name || '').trim();
                 if (!brand) continue;
-                const street = String(tags['addr:street'] || tags['addr:suburb'] || tags['addr:city'] || '').trim();
-                const full = street ? `${brand} — ${street}` : brand;
-                const key = full.toLowerCase();
+                const lat = el.lat ?? el.center?.lat;
+                const lon = el.lon ?? el.center?.lon;
+                if (typeof lat !== 'number' || typeof lon !== 'number') continue;
+
+                const distKm = haversineKm(latitude, longitude, lat, lon);
+                const street = String(tags['addr:street'] || '').trim();
+                const postcode = String(tags['addr:postcode'] || '').trim();
+                const city = String(tags['addr:city'] || tags['addr:suburb'] || '').trim();
+                const addrParts = [street, [postcode, city].filter(Boolean).join(' ')].filter(Boolean);
+                const label = addrParts.length ? `${brand}, ${addrParts.join(', ')}` : brand;
+
+                const key = label.toLowerCase();
                 if (!seen.has(key)) {
                   seen.add(key);
-                  labels.push(full);
+                  entries.push({ label, distanceKm: Number(distKm.toFixed(1)) });
                 }
               }
 
-              if (!labels.length) {
-                showToast('Aucune enseigne trouvée à proximité. Utilise + Magasin.');
+              entries.sort((a, b) => a.distanceKm - b.distanceKm);
+              const topEntries = entries.slice(0, 40);
+
+              if (!topEntries.length) {
+                showToast('Aucune enseigne trouvée dans un rayon de 50 km.');
                 return;
               }
 
-              const preview = labels.slice(0, 12).map((l, i) => `${i + 1}. ${l}`).join('\n');
-              const pick = window.prompt(
-                `Enseignes détectées autour de vous (tape le numéro ou le nom) :\n\n${preview}`,
-                '1'
-              );
-              if (!pick || !pick.trim()) return;
-
-              const num = parseInt(pick.trim(), 10);
-              if (Number.isNaN(num) || num < 1 || num > labels.length) {
-                showToast('Sélection annulée : choisis uniquement un numéro de la liste.');
-                return;
-              }
-              const chosen = labels[num - 1];
-
-              if (!Array.isArray(state.customStores)) state.customStores = [];
-              if (!state.customStores.includes(chosen) && !DEFAULT_STORES.includes(chosen)) {
-                state.customStores.push(chosen);
-              }
-              state.store = chosen;
-              state.caddieStore = chosen;
+              state.geoStores = topEntries;
               syncAllStoreSelects();
               saveState();
               render();
-              showToast(`Enseigne sélectionnée : ${chosen}`);
+              $('storeSelect')?.focus();
+              showToast(`${topEntries.length} enseignes ajoutées au menu déroulant (≤ 50 km)`);
             } catch (err) {
-              showToast('Détection auto indisponible : utilise + Magasin');
+              showToast('Détection auto indisponible pour le moment');
             }
           },
           () => {
             showToast('Autorise la géolocalisation pour détecter les enseignes');
           },
-          { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+          { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
         );
       }
 
