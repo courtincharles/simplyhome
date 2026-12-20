@@ -1027,6 +1027,7 @@
               <option value="Autre">Autre</option>
             </select>
             <button type="button" id="btnAddStorePoint" class="btn" style="padding:4px 7px;font-size:11px;" title="Ajouter un point de vente précis (ex. Carrefour City Oberkampf)">+ Magasin</button>
+            <button type="button" id="btnGeoStores" class="btn" style="padding:4px 7px;font-size:11px;" title="Détecter les enseignes autour de vous (géolocalisation)">📍 Auto</button>
             <button type="button" id="btnToggleOffline" class="sync-pill">
               <span class="dot"></span>
               <span id="syncLabel">Connexion...</span>
@@ -1279,7 +1280,10 @@
           <div id="adminComparatorBox" class="card hidden" style="border-color:#fcd34d;background:#fffbeb;display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <strong style="font-size:12px;text-transform:uppercase;color:#92400e;">Modération admin</strong>
-              <span style="font-size:11px;color:#78350f;">courtincharles@hotmail.fr</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" id="btnOpenAdminStores" class="btn" style="padding:4px 8px;font-size:11px;">🏪 Enseignes</button>
+                <span style="font-size:11px;color:#78350f;">courtincharles@hotmail.fr</span>
+              </div>
             </div>
             <div id="adminObservationsList" class="item-list"></div>
           </div>
@@ -1331,6 +1335,22 @@
       </div>
     </div>
   </div>
+
+    <!-- MODALE ADMIN MODÉRATION ENSEIGNES -->
+    <div id="adminStoresModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <strong style="font-size:15px;">Modération admin · Enseignes</strong>
+            <div style="font-size:12px;color:var(--muted);">Renommer ou supprimer les enseignes saisies par les utilisateurs</div>
+          </div>
+          <button type="button" class="btn" data-close="adminStoresModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="adminStoresList" class="item-list"></div>
+        </div>
+      </div>
+    </div>
 
     <!-- MODALE GESTION DU CATALOGUE -->
     <div id="catalogModal" class="modal-backdrop hidden">
@@ -2741,6 +2761,167 @@
         showToast(`Magasin ajouté : ${fullLabel}`);
       }
 
+
+      async function detectNearbyStores() {
+        if (!navigator.geolocation) {
+          showToast('Géolocalisation non supportée sur cet appareil');
+          return;
+        }
+        showToast('Recherche des enseignes autour de vous…');
+        navigator.geolocation.getCurrentPosition(
+          async (pos) => {
+            const { latitude, longitude } = pos.coords;
+            try {
+              const radius = 2500;
+              const query = `[out:json][timeout:12];(node["shop"~"supermarket|convenience|hypermarket"](around:${radius},${latitude},${longitude});way["shop"~"supermarket|convenience|hypermarket"](around:${radius},${latitude},${longitude}););out center 25;`;
+              const resp = await fetch('https://overpass-api.de/api/interpreter', {
+                method: 'POST',
+                body: query
+              });
+              if (!resp.ok) throw new Error('Service carte indisponible');
+              const data = await resp.json();
+              const elements = Array.isArray(data?.elements) ? data.elements : [];
+
+              const labels = [];
+              const seen = new Set();
+              for (const el of elements) {
+                const tags = el.tags || {};
+                const brand = String(tags.brand || tags.name || '').trim();
+                if (!brand) continue;
+                const street = String(tags['addr:street'] || tags['addr:suburb'] || tags['addr:city'] || '').trim();
+                const full = street ? `${brand} — ${street}` : brand;
+                const key = full.toLowerCase();
+                if (!seen.has(key)) {
+                  seen.add(key);
+                  labels.push(full);
+                }
+              }
+
+              if (!labels.length) {
+                showToast('Aucune enseigne trouvée à proximité. Utilise + Magasin.');
+                return;
+              }
+
+              const preview = labels.slice(0, 12).map((l, i) => `${i + 1}. ${l}`).join('\n');
+              const pick = window.prompt(
+                `Enseignes détectées autour de vous (tape le numéro ou le nom) :\n\n${preview}`,
+                '1'
+              );
+              if (!pick || !pick.trim()) return;
+
+              let chosen = '';
+              const num = parseInt(pick.trim(), 10);
+              if (!Number.isNaN(num) && num >= 1 && num <= labels.length) {
+                chosen = labels[num - 1];
+              } else {
+                chosen = pick.trim();
+              }
+
+              if (!Array.isArray(state.customStores)) state.customStores = [];
+              if (!state.customStores.includes(chosen) && !DEFAULT_STORES.includes(chosen)) {
+                state.customStores.push(chosen);
+              }
+              state.store = chosen;
+              state.caddieStore = chosen;
+              syncAllStoreSelects();
+              saveState();
+              render();
+              showToast(`Enseigne sélectionnée : ${chosen}`);
+            } catch (err) {
+              showToast('Détection auto indisponible : utilise + Magasin');
+            }
+          },
+          () => {
+            showToast('Autorise la géolocalisation pour détecter les enseignes');
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+        );
+      }
+
+      function renderAdminStoresModal() {
+        const listEl = $('adminStoresList');
+        if (!listEl) return;
+        if (!isAdminUser()) {
+          listEl.innerHTML = '<div class="empty-box">Accès réservé à l’administrateur.</div>';
+          return;
+        }
+        const all = getAllStores().filter((s) => !DEFAULT_STORES.includes(s));
+        if (!all.length) {
+          listEl.innerHTML = '<div class="empty-box">Aucune enseigne personnalisée à modérer.</div>';
+          return;
+        }
+        listEl.innerHTML = all.map((storeName) => `
+          <div class="space-row">
+            <div style="min-width:0;">
+              <strong>${esc(storeName)}</strong>
+              <div style="font-size:11px;color:var(--muted);">Enseigne personnalisée / détectée</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="btn" data-admin-store-rename="${esc(storeName)}">✏️</button>
+              <button type="button" class="btn btn-ghost-danger" data-admin-store-delete="${esc(storeName)}" title="Supprimer cette enseigne">🗑️</button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      async function adminRenameStore(oldName, nextName) {
+        if (!isAdminUser()) return;
+        const clean = String(nextName || '').trim();
+        if (!clean || clean === oldName) return;
+
+        state.customStores = (state.customStores || []).map((s) => (s === oldName ? clean : s));
+        if (state.store === oldName) state.store = clean;
+        if (state.caddieStore === oldName) state.caddieStore = clean;
+        if (compStoreLeft === oldName) compStoreLeft = clean;
+        if (compStoreRight === oldName) compStoreRight = clean;
+
+        state.observations.forEach((o) => {
+          if (o.store === oldName) o.store = clean;
+        });
+        state.catalog.forEach((c) => {
+          if (c.storeName === oldName) c.storeName = clean;
+          if (c.lastStore === oldName) c.lastStore = clean;
+        });
+
+        if (sb && activeHouseholdId && !state.offline) {
+          try {
+            await sb.from('price_observations').update({ store_name: clean }).eq('household_id', activeHouseholdId).eq('store_name', oldName);
+            await sb.from('purchase_history').update({ store_name: clean }).eq('household_id', activeHouseholdId).eq('store_name', oldName);
+          } catch (_) {}
+        }
+
+        syncAllStoreSelects();
+        saveState();
+        render();
+        renderAdminStoresModal();
+        showToast(`Enseigne renommée : ${clean}`);
+      }
+
+      async function adminDeleteStore(storeName) {
+        if (!isAdminUser()) return;
+        if (!window.confirm(`Supprimer l’enseigne « ${storeName} » ?`)) return;
+
+        state.customStores = (state.customStores || []).filter((s) => s !== storeName);
+        if (state.store === storeName) state.store = 'Leclerc';
+        if (state.caddieStore === storeName) state.caddieStore = state.store;
+        if (compStoreLeft === storeName) compStoreLeft = 'Leclerc';
+        if (compStoreRight === storeName) compStoreRight = 'Carrefour';
+
+        state.observations = state.observations.filter((o) => o.store !== storeName);
+
+        if (sb && activeHouseholdId && !state.offline) {
+          try {
+            await sb.from('price_observations').delete().eq('household_id', activeHouseholdId).eq('store_name', storeName);
+          } catch (_) {}
+        }
+
+        syncAllStoreSelects();
+        saveState();
+        render();
+        renderAdminStoresModal();
+        showToast(`Enseigne supprimée : ${storeName}`);
+      }
+
       function normalizeStoreKey(store) {
         return String(store || 'Autre').trim();
       }
@@ -3383,6 +3564,24 @@
       }
 
       $('btnAddStorePoint').addEventListener('click', promptAddStorePoint);
+      $('btnGeoStores').addEventListener('click', detectNearbyStores);
+      $('btnOpenAdminStores')?.addEventListener('click', () => {
+        renderAdminStoresModal();
+        $('adminStoresModal').classList.remove('hidden');
+      });
+      $('adminStoresList')?.addEventListener('click', (e) => {
+        const ren = e.target.closest('[data-admin-store-rename]');
+        if (ren) {
+          const oldName = ren.dataset.adminStoreRename;
+          const next = window.prompt('Corriger le nom de l’enseigne :', oldName);
+          if (next && next.trim()) adminRenameStore(oldName, next.trim());
+          return;
+        }
+        const del = e.target.closest('[data-admin-store-delete]');
+        if (del) {
+          adminDeleteStore(del.dataset.adminStoreDelete);
+        }
+      });
 
       $('storeSelect').addEventListener('change', (e) => {
         state.store = e.target.value;
