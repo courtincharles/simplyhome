@@ -1691,22 +1691,23 @@
               .eq('household_id', activeHouseholdId);
             memRows = rowsBasic || [];
           }
-          // Dédupliquer par user_id au cas où plusieurs lignes existent pour le même membre
+          // Dédupliquer par user_id (insensible à la casse/espaces) ET exclure les doublons de pseudo de soi-même
           const uniqueMap = new Map();
           for (const r of memRows) {
             if (!r || !r.user_id) continue;
-            const prev = uniqueMap.get(r.user_id);
+            const key = String(r.user_id).toLowerCase().trim();
+            const prev = uniqueMap.get(key);
             const hasName = r.display_name && String(r.display_name).trim();
             const hasEmail = r.email && String(r.email).trim();
             if (!prev || (!prev.display_name && hasName) || (!prev.email && hasEmail)) {
-              uniqueMap.set(r.user_id, r);
+              uniqueMap.set(key, { ...r, user_id: key });
             }
           }
           const uniqueRows = Array.from(uniqueMap.values());
-          membersCount = Math.max(1, uniqueRows.length);
+          const myIdKey = String(currentUser?.id || '').toLowerCase().trim();
           const myLocalPseudo = localStorage.getItem('simplyhome_pseudo') || (currentUser?.email ? currentUser.email.split('@')[0] : 'Moi');
 
-          // Récupérer aussi les emails des invitations acceptées pour ce foyer (secours si email absent de household_members)
+          // Récupérer aussi les emails des invitations pour ce foyer (secours si email absent de household_members)
           let invitedEmailMap = new Map();
           try {
             const { data: invRows } = await sb
@@ -1716,34 +1717,52 @@
             if (Array.isArray(invRows)) {
               invRows.forEach((inv) => {
                 if (inv.invited_email) {
-                  invitedEmailMap.set(String(inv.invited_email).toLowerCase(), inv.invited_email);
+                  invitedEmailMap.set(String(inv.invited_email).toLowerCase().trim(), inv.invited_email.trim());
                 }
               });
             }
           } catch (_) {}
 
           const fallbackEmails = Array.from(invitedEmailMap.values()).filter(
-            (em) => em.toLowerCase() !== String(currentUser?.email || '').toLowerCase()
+            (em) => em.toLowerCase() !== String(currentUser?.email || '').toLowerCase().trim()
           );
           let fallbackIdx = 0;
 
-          roomMembers = uniqueRows.map((r, i) => {
-            if (r.user_id === currentUser?.id) {
+          // Ne jamais inventer de "Invité N" fantôme : si l'autre membre n'a pas encore de display_name ni d'email,
+          // on utilise l'email d'invitation si disponible, sinon "En attente" (ou on ne crée pas de faux membre).
+          const mappedMembers = uniqueRows.map((r) => {
+            const isMe = myIdKey && r.user_id === myIdKey;
+            if (isMe) {
               const mine = (r.display_name && String(r.display_name).trim()) || myLocalPseudo;
-              return { user_id: r.user_id, name: mine };
+              return { user_id: r.user_id, name: mine, isMe: true };
             }
             if (r.display_name && String(r.display_name).trim()) {
-              return { user_id: r.user_id, name: String(r.display_name).trim() };
+              return { user_id: r.user_id, name: String(r.display_name).trim(), isMe: false };
             }
             if (r.email && String(r.email).trim()) {
-              return { user_id: r.user_id, name: String(r.email).split('@')[0] };
+              return { user_id: r.user_id, name: String(r.email).split('@')[0], isMe: false };
             }
             if (fallbackIdx < fallbackEmails.length) {
               const em = fallbackEmails[fallbackIdx++];
-              return { user_id: r.user_id, name: em.split('@')[0] };
+              return { user_id: r.user_id, name: em.split('@')[0], isMe: false };
             }
-            return { user_id: r.user_id, name: `Invité ${i + 1}` };
+            return { user_id: r.user_id, name: 'Invité', isMe: false };
           });
+
+          // Dédupliquer par nom normalisé (évite "CHARLES · charles")
+          const seenNames = new Set();
+          roomMembers = [];
+          for (const m of mappedMembers) {
+            const norm = String(m.name || '').trim().toLowerCase();
+            if (!norm) continue;
+            if (seenNames.has(norm)) continue;
+            seenNames.add(norm);
+            roomMembers.push({ user_id: m.user_id, name: m.name });
+          }
+          if (!roomMembers.length && myLocalPseudo) {
+            roomMembers.push({ user_id: myIdKey, name: myLocalPseudo });
+          }
+          membersCount = Math.max(1, roomMembers.length);
         } else {
           membersCount = Math.max(1, ids.length);
           roomMembers = [];
@@ -2569,7 +2588,7 @@
               supaPullPurchases();
               supaPullSessionMeta();
               loadSpacesAndInvites().then(() => {
-                if ($('membersCountBadge')) $('membersCountBadge').textContent = String(membersCount);
+                updateScreenUI();
               }).catch(() => {});
             }).catch(() => {});
           }
