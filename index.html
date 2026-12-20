@@ -967,6 +967,30 @@
             </button>
           </div>
 
+          <div id="caddieStoreBar" class="card hidden" style="background:var(--primary-soft);border-color:#a7f3d0;display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="font-size:12px;font-weight:800;color:var(--primary-dark);">
+                Enseigne pour la saisie / validation des prix
+              </div>
+              <select id="caddieStoreSelect" class="store-select" aria-label="Enseigne du caddie">
+                <option value="Leclerc">Leclerc</option>
+                <option value="Carrefour">Carrefour</option>
+                <option value="Lidl">Lidl</option>
+                <option value="Intermarché">Intermarché</option>
+                <option value="Auchan">Auchan</option>
+                <option value="Casino">Casino</option>
+                <option value="Monoprix">Monoprix</option>
+                <option value="Autre">Autre</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <span id="caddieStoreHint" style="font-size:11px;color:#065f46;"></span>
+              <button type="button" id="btnValidateCaddiePrices" class="btn btn-primary" style="padding:6px 11px;font-size:11px;">
+                ✓ Valider les prix en base
+              </button>
+            </div>
+          </div>
+
           <div id="shoppingItems" class="item-list"></div>
 
           <button type="button" id="btnGoCheckout" class="btn btn-amber" style="padding:12px;font-size:14px;">
@@ -1129,6 +1153,20 @@
           <div style="display:flex;flex-direction:column;gap:4px;">
             <label for="renamePriceInput" style="font-size:12px;font-weight:700;color:var(--muted);">Prix estimé (€) — optionnel</label>
             <input id="renamePriceInput" class="input" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex. 2,49 (laisser vide si inconnu)" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <label for="renameStoreSelect" style="font-size:12px;font-weight:700;color:var(--muted);">Enseigne associée au prix</label>
+            <select id="renameStoreSelect" class="select" style="font-weight:700;">
+              <option value="Leclerc">Leclerc</option>
+              <option value="Carrefour">Carrefour</option>
+              <option value="Lidl">Lidl</option>
+              <option value="Intermarché">Intermarché</option>
+              <option value="Auchan">Auchan</option>
+              <option value="Casino">Casino</option>
+              <option value="Monoprix">Monoprix</option>
+              <option value="Autre">Autre</option>
+            </select>
+            <span id="renameStoreHint" style="font-size:11px;color:var(--muted);"></span>
           </div>
           <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);cursor:pointer;">
             <input id="renameSaveCatalog" type="checkbox" />
@@ -1711,7 +1749,10 @@
           if (existing && existing.length > 0) {
             supaSessionId = existing[0].id;
             state.mode = existing[0].mode || 'shopping';
-            if (existing[0].store_name) state.store = existing[0].store_name;
+            if (existing[0].store_name) {
+              state.store = existing[0].store_name;
+              state.caddieStore = existing[0].store_name;
+            }
             if (typeof existing[0].alert_seq === 'number') {
               state.alertSeq = Math.max(0, existing[0].alert_seq);
             }
@@ -2237,6 +2278,18 @@
         $('tabListe').classList.toggle('active', state.activeTab === 'liste');
         $('tabCaddie').classList.toggle('active', state.activeTab === 'caddie');
 
+        const isCaddie = state.activeTab === 'caddie';
+        $('caddieStoreBar').classList.toggle('hidden', !isCaddie);
+        if (isCaddie) {
+          const activeCaddieStore = state.caddieStore || state.store;
+          if ($('caddieStoreSelect').value !== activeCaddieStore) {
+            $('caddieStoreSelect').value = activeCaddieStore;
+          }
+          $('caddieStoreHint').textContent = activeCaddieStore === state.store
+            ? `Pré-sélectionnée depuis la liste (${activeCaddieStore}).`
+            : `Modifiée pour ce caddie (${activeCaddieStore} ≠ liste ${state.store}).`;
+        }
+
         $('catalogChips').innerHTML = state.catalog.map((c) =>
           `<button type="button" class="chip" data-chip="${esc(c.id)}">+ ${esc(c.name)}</button>`
         ).join('');
@@ -2404,7 +2457,14 @@
 
       $('storeSelect').addEventListener('change', (e) => {
         state.store = e.target.value;
+        state.caddieStore = e.target.value;
         supaUpdateSession({ store_name: state.store });
+        saveState();
+        render();
+      });
+
+      $('caddieStoreSelect').addEventListener('change', (e) => {
+        state.caddieStore = e.target.value;
         saveState();
         render();
       });
@@ -2492,7 +2552,55 @@
         if (action === 'rename') openRenameModal(id);
       });
 
-      $('main').addEventListener('change', (e) => {
+      async function recordPriceForStore(item, price, store) {
+        const date = todayShort();
+        const cat = findCatalogProduct(item.productId);
+        if (cat) {
+          cat.lastPrice = price;
+          cat.lastDate = date;
+          cat.lastStore = store;
+          if (cat.parentId) {
+            const parent = findCatalogProduct(cat.parentId);
+            if (parent) {
+              parent.lastPrice = price;
+              parent.lastDate = date;
+              parent.lastStore = store;
+            }
+          }
+        }
+
+        const obsEntry = {
+          id: 'o_' + uid(),
+          productId: item.productId,
+          parentId: item.parentId || null,
+          label: displayName(item),
+          store,
+          price,
+          unit: cat?.unit || 'unité',
+          date,
+          promo: false
+        };
+        state.observations.unshift(obsEntry);
+
+        if (sb && supaReady && !state.offline && activeHouseholdId) {
+          try {
+            const { data: insertedObs } = await sb.from('price_observations').insert({
+              household_id: activeHouseholdId,
+              store_name: store,
+              raw_label: displayName(item),
+              price_paid: price,
+              is_promo: false
+            }).select().single();
+            if (insertedObs && insertedObs.id) {
+              obsEntry.id = insertedObs.id;
+            }
+          } catch (err) {
+            console.warn('price_observations manual insert error:', err);
+          }
+        }
+      }
+
+      $('main').addEventListener('change', async (e) => {
         const input = e.target.closest('[data-price-id]');
         if (!input) return;
         const item = state.items.find((i) => i.id === input.dataset.priceId);
@@ -2501,13 +2609,37 @@
         if (Number.isNaN(val)) {
           item.manualPrice = null;
           item.priceSource = 'none';
-        } else {
-          item.manualPrice = Number(val.toFixed(2));
-          item.priceSource = 'manual';
+          supaUpdateItem(item);
+          saveState();
+          render();
+          return;
         }
+        const rounded = Number(val.toFixed(2));
+        item.manualPrice = rounded;
+        item.priceSource = 'manual';
+        const store = state.caddieStore || state.store;
+        await recordPriceForStore(item, rounded, store);
         supaUpdateItem(item);
         saveState();
         render();
+        showToast(`Prix enregistré pour ${store} (${fmtEur(rounded)})`);
+      });
+
+      $('btnValidateCaddiePrices').addEventListener('click', async () => {
+        const store = $('caddieStoreSelect').value || state.caddieStore || state.store;
+        state.caddieStore = store;
+        const pricedItems = state.items.filter((i) => i.inCart && typeof i.manualPrice === 'number' && !Number.isNaN(i.manualPrice));
+        if (!pricedItems.length) {
+          showToast('Saisis au moins un prix dans le caddie avant de valider');
+          return;
+        }
+        for (const item of pricedItems) {
+          await recordPriceForStore(item, Number(item.manualPrice.toFixed(2)), store);
+          supaUpdateItem(item);
+        }
+        saveState();
+        render();
+        showToast(`${pricedItems.length} prix validé(s) en base sous ${store}`);
       });
 
       document.querySelectorAll('[data-view]').forEach((btn) => {
@@ -2520,7 +2652,12 @@
       });
 
       $('tabListe').addEventListener('click', () => { state.activeTab = 'liste'; saveState(); render(); });
-      $('tabCaddie').addEventListener('click', () => { state.activeTab = 'caddie'; saveState(); render(); });
+      $('tabCaddie').addEventListener('click', () => {
+        state.activeTab = 'caddie';
+        if (!state.caddieStore) state.caddieStore = state.store;
+        saveState();
+        render();
+      });
       $('btnGoCheckout').addEventListener('click', () => { state.mode = 'checkout'; state.secondaryView = null; supaUpdateSession({ mode: 'checkout' }); saveState(); render(); });
       $('btnLeaveQueue').addEventListener('click', () => { state.mode = 'shopping'; state.activeTab = 'liste'; state.autoCheckoutGuardUntil = Date.now() + 2500; supaUpdateSession({ mode: 'shopping' }); saveState(); render(); });
       $('btnLeaveQueueAlert').addEventListener('click', () => { state.mode = 'shopping'; state.activeTab = 'liste'; state.alertAckedSeq = state.alertSeq; supaUpdateSession({ mode: 'shopping' }); saveState(); render(); });
@@ -2546,6 +2683,19 @@
         $('toast').classList.add('hidden');
       });
 
+      function updateRenameStoreHint() {
+        const chosen = $('renameStoreSelect').value;
+        const hint = $('renameStoreHint');
+        if (!hint) return;
+        if (chosen !== state.store) {
+          hint.textContent = `Modifiée par rapport à la liste (${state.store}) : le prix sera validé sous ${chosen}.`;
+        } else {
+          hint.textContent = `Pré-sélectionnée depuis la liste (${state.store}).`;
+        }
+      }
+
+      $('renameStoreSelect').addEventListener('change', updateRenameStoreHint);
+
       function openRenameModal(id) {
         const item = state.items.find((i) => i.id === id);
         if (!item) return;
@@ -2553,25 +2703,34 @@
         $('renameBase').textContent = `Base : ${item.baseLabel}`;
         $('renameInput').value = item.customLabel || item.baseLabel;
         $('renamePriceInput').value = (typeof item.manualPrice === 'number' && !Number.isNaN(item.manualPrice)) ? item.manualPrice : '';
+        const defaultStore = (state.activeTab === 'caddie' && state.caddieStore) ? state.caddieStore : state.store;
+        $('renameStoreSelect').value = item.priceStore || defaultStore || 'Leclerc';
+        updateRenameStoreHint();
         $('renameSaveCatalog').checked = false;
         $('renameModal').classList.remove('hidden');
       }
 
-      $('btnRenameSave').addEventListener('click', () => {
+      $('btnRenameSave').addEventListener('click', async () => {
         const item = state.items.find((i) => i.id === renameTargetId);
         if (!item) return;
         const val = $('renameInput').value.trim();
         item.customLabel = (!val || val === item.baseLabel) ? '' : val;
 
+        const chosenStore = $('renameStoreSelect').value || state.store;
+        item.priceStore = chosenStore;
+
         const rawPrice = $('renamePriceInput').value.trim().replace(',', '.');
+        let recordedPrice = null;
         if (rawPrice === '') {
           item.manualPrice = null;
           item.priceSource = 'none';
         } else {
           const parsedPrice = parseFloat(rawPrice);
           if (!Number.isNaN(parsedPrice) && parsedPrice >= 0) {
-            item.manualPrice = Number(parsedPrice.toFixed(2));
+            const rounded = Number(parsedPrice.toFixed(2));
+            item.manualPrice = rounded;
             item.priceSource = 'manual';
+            recordedPrice = rounded;
           }
         }
 
@@ -2584,14 +2743,22 @@
               unit: 'unité',
               lastPrice: item.manualPrice ?? null,
               lastDate: '',
-              lastStore: state.store
+              lastStore: chosenStore
             });
           }
         }
+
+        if (typeof recordedPrice === 'number') {
+          await recordPriceForStore(item, recordedPrice, chosenStore);
+        }
+
         $('renameModal').classList.add('hidden');
         supaUpdateItem(item);
         saveState();
         render();
+        if (typeof recordedPrice === 'number') {
+          showToast(`Prix validé en base pour ${chosenStore} (${fmtEur(recordedPrice)})`);
+        }
       });
 
       $('btnRenameClear').addEventListener('click', () => {
