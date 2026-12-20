@@ -1036,6 +1036,9 @@
               <option value="Autre">Autre</option>
             </select>
             <button type="button" id="btnGeoStores" class="btn" style="padding:4px 7px;font-size:11px;" title="Détecter les enseignes autour de vous (géolocalisation)">📍 Auto</button>
+            <button type="button" id="btnOpenGoogleMaps" class="btn" style="padding:4px 7px;font-size:11px;" title="Ouvrir la recherche de supermarchés dans Google Maps">🗺️ Maps</button>
+            <button type="button" id="btnOpenApplePlans" class="btn" style="padding:4px 7px;font-size:11px;" title="Ouvrir la recherche de supermarchés dans Plans">🧭 Plans</button>
+            <button type="button" id="btnAddCustomStore" class="btn" style="padding:4px 7px;font-size:11px;" title="Ajouter manuellement une enseigne">＋ Enseigne</button>
             <button type="button" id="btnAdminDeleteStoreTop" class="btn btn-ghost-danger hidden" style="padding:4px 7px;font-size:11px;width:auto;height:auto;" title="Supprimer le magasin sélectionné (admin)">🗑️</button>
             <button type="button" id="btnToggleOffline" class="sync-pill">
               <span class="dot"></span>
@@ -2829,20 +2832,30 @@
             const { latitude, longitude } = pos.coords;
             try {
               const radius = 50000;
-              const query = `[out:json][timeout:20];(node["shop"~"supermarket|convenience|hypermarket"](around:${radius},${latitude},${longitude});way["shop"~"supermarket|convenience|hypermarket"](around:${radius},${latitude},${longitude}););out center 80;`;
-              const resp = await fetch('https://overpass-api.de/api/interpreter', {
-                method: 'POST',
-                body: query
-              });
-              if (!resp.ok) throw new Error('Service carte indisponible');
-              const data = await resp.json();
+              const shopFilter = 'supermarket|convenience|hypermarket|bakery|butcher|greengrocer|deli|pastry|cheese|seafood|health_food|organic|discount';
+              const query = `[out:json][timeout:25];(node["shop"~"${shopFilter}"](around:${radius},${latitude},${longitude});way["shop"~"${shopFilter}"](around:${radius},${latitude},${longitude});relation["shop"~"${shopFilter}"](around:${radius},${latitude},${longitude}););out center 400;`;
+              const endpoints = [
+                'https://overpass-api.de/api/interpreter',
+                'https://overpass.kumi.systems/api/interpreter'
+              ];
+              let data = null;
+              for (const ep of endpoints) {
+                try {
+                  const resp = await fetch(ep, { method: 'POST', body: query });
+                  if (resp.ok) {
+                    data = await resp.json();
+                    break;
+                  }
+                } catch (_) {}
+              }
+              if (!data) throw new Error('Service carte indisponible');
               const elements = Array.isArray(data?.elements) ? data.elements : [];
 
               const entries = [];
               const seen = new Set();
               for (const el of elements) {
                 const tags = el.tags || {};
-                const brand = String(tags.brand || tags.name || '').trim();
+                const brand = String(tags.brand || tags.name || tags.operator || '').trim();
                 if (!brand) continue;
                 const lat = el.lat ?? el.center?.lat;
                 const lon = el.lon ?? el.center?.lon;
@@ -2855,7 +2868,7 @@
                 const addrParts = [street, [postcode, city].filter(Boolean).join(' ')].filter(Boolean);
                 const label = addrParts.length ? `${brand}, ${addrParts.join(', ')}` : brand;
 
-                const key = label.toLowerCase();
+                const key = `${brand.toLowerCase()}|${city.toLowerCase()}|${distKm.toFixed(1)}`;
                 if (!seen.has(key)) {
                   seen.add(key);
                   entries.push({ label, distanceKm: Number(distKm.toFixed(1)) });
@@ -2863,7 +2876,7 @@
               }
 
               entries.sort((a, b) => a.distanceKm - b.distanceKm);
-              const topEntries = entries.slice(0, 40);
+              const topEntries = entries.slice(0, 120);
 
               if (!topEntries.length) {
                 showToast('Aucune enseigne trouvée dans un rayon de 50 km.');
@@ -3628,7 +3641,29 @@
         }
         adminDeleteStore(state.store);
       });
+      function openExternalMapsSearch(provider) {
+        const fallbackQuery = encodeURIComponent('supermarché hypermarché');
+        const openWithCoords = (lat, lon) => {
+          const url = provider === 'apple'
+            ? (lat != null ? `https://maps.apple.com/?q=${fallbackQuery}&sll=${lat},${lon}` : `https://maps.apple.com/?q=${fallbackQuery}`)
+            : (lat != null ? `https://www.google.com/maps/search/${fallbackQuery}/@${lat},${lon},13z` : `https://www.google.com/maps/search/${fallbackQuery}`);
+          window.open(url, '_blank', 'noopener,noreferrer');
+        };
+        if (!navigator.geolocation) {
+          openWithCoords(null, null);
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => openWithCoords(pos.coords.latitude, pos.coords.longitude),
+          () => openWithCoords(null, null),
+          { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
+        );
+      }
+
       $('btnGeoStores').addEventListener('click', detectNearbyStores);
+      $('btnOpenGoogleMaps')?.addEventListener('click', () => openExternalMapsSearch('google'));
+      $('btnOpenApplePlans')?.addEventListener('click', () => openExternalMapsSearch('apple'));
+      $('btnAddCustomStore')?.addEventListener('click', promptAddStorePoint);
       $('btnOpenAdminStores')?.addEventListener('click', () => {
         renderAdminStoresModal();
         $('adminStoresModal').classList.remove('hidden');
