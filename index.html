@@ -298,6 +298,11 @@
       flex-wrap: wrap;
     }
 
+    .status-strip > div {
+      max-width: 100%;
+      min-width: 0;
+    }
+
     .store-select {
       border: 1px solid var(--border);
       background: var(--surface);
@@ -308,6 +313,10 @@
       font-weight: 700;
       outline: none;
       cursor: pointer;
+      max-width: 100%;
+      min-width: 0;
+      flex: 1 1 210px;
+      text-overflow: ellipsis;
     }
 
     .store-select:focus {
@@ -2310,9 +2319,14 @@
           });
           const remoteLabels = new Set(remoteItems.map((r) => displayName(r).toLowerCase()));
           const keepPending = pendingLocal.filter((p) => !remoteLabels.has(displayName(p).toLowerCase()));
-          state.items = [...keepPending, ...remoteItems];
-          saveState();
-          render();
+          const nextItems = [...keepPending, ...remoteItems];
+          const prevSig = JSON.stringify(state.items.map((x) => [x.id, displayName(x), x.inCart, x.manualPrice, x.urgentInQueue, x.isNew]));
+          const nextSig = JSON.stringify(nextItems.map((x) => [x.id, displayName(x), x.inCart, x.manualPrice, x.urgentInQueue, x.isNew]));
+          if (prevSig !== nextSig) {
+            state.items = nextItems;
+            saveState();
+            render();
+          }
         }
       }
 
@@ -2760,7 +2774,7 @@
         const selectIds = ['storeSelect', 'caddieStoreSelect', 'renameStoreSelect', 'receiptStore', 'compStoreLeft', 'compStoreRight'];
         selectIds.forEach((id) => {
           const el = $(id);
-          if (!el) return;
+          if (!el || document.activeElement === el || el.dataset.userInteracting === '1') return;
           const prev = el.value;
           let html = '';
           if (geoOptions.length > 0) {
@@ -3183,8 +3197,9 @@
 
         $('progressText').textContent = `${inCart.length} / ${state.items.length} dans le caddie`;
         syncAllStoreSelects();
-        if ($('storeSelect').value !== state.store) {
-          $('storeSelect').value = state.store;
+        const topStoreSel = $('storeSelect');
+        if (topStoreSel && document.activeElement !== topStoreSel && topStoreSel.dataset.userInteracting !== '1' && topStoreSel.value !== state.store) {
+          topStoreSel.value = state.store;
         }
         const delStoreTopBtn = $('btnAdminDeleteStoreTop');
         if (delStoreTopBtn) {
@@ -3630,6 +3645,19 @@
         if (del) {
           adminDeleteStore(del.dataset.adminStoreDelete);
         }
+      });
+
+      ['storeSelect', 'caddieStoreSelect', 'renameStoreSelect', 'receiptStore', 'compStoreLeft', 'compStoreRight'].forEach((id) => {
+        const el = $(id);
+        if (!el) return;
+        el.addEventListener('pointerdown', () => { el.dataset.userInteracting = '1'; });
+        el.addEventListener('focus', () => { el.dataset.userInteracting = '1'; });
+        el.addEventListener('blur', () => {
+          setTimeout(() => { delete el.dataset.userInteracting; }, 250);
+        });
+        el.addEventListener('change', () => {
+          setTimeout(() => { delete el.dataset.userInteracting; }, 150);
+        });
       });
 
       $('storeSelect').addEventListener('change', (e) => {
