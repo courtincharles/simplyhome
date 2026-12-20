@@ -1345,7 +1345,18 @@
               <span>Je confirme que ce ticket provient bien de cette enseigne</span>
             </label>
           </div>
-          <input id="receiptFile" class="input" type="file" accept="image/*" />
+          <div class="form-row" style="flex-wrap:wrap;">
+            <input id="receiptFile" class="input" style="flex:1 1 180px;" type="file" accept="image/*" capture="environment" />
+            <button type="button" id="btnReceiptCamera" class="btn">📷 Caméra</button>
+          </div>
+          <div id="receiptCameraBox" class="hidden" style="display:flex;flex-direction:column;gap:6px;">
+            <video id="receiptVideo" autoplay playsinline muted style="width:100%;max-height:210px;border-radius:12px;background:#0f172a;object-fit:cover;"></video>
+            <div class="form-row">
+              <button type="button" id="btnReceiptCapture" class="btn btn-primary" style="flex:1;">Capturer le ticket</button>
+              <button type="button" id="btnReceiptCameraStop" class="btn">Fermer</button>
+            </div>
+          </div>
+          <div id="receiptOcrStatus" style="font-size:11px;font-weight:700;color:var(--primary-dark);"></div>
           <img id="receiptPreview" class="receipt-preview hidden" alt="Aperçu ticket" />
           <div id="receiptLines" class="item-list"></div>
         </div>
@@ -1402,6 +1413,9 @@
           lastShakenSeq: 0,
           alertAckedSeq: 0,
           autoCheckoutGuardUntil: 0,
+          receiptModalOpen: false,
+          receiptStore: null,
+          receiptDraft: [],
           catalog: [],
           catalogStorePrices: {},
           observations: [],
@@ -2122,9 +2136,22 @@
           state.alertSeq = data.alert_seq;
           changed = true;
         }
+        if (typeof data.receipt_modal_open === 'boolean' && data.receipt_modal_open !== state.receiptModalOpen) {
+          state.receiptModalOpen = data.receipt_modal_open;
+          changed = true;
+        }
+        if (data.receipt_store && data.receipt_store !== state.receiptStore) {
+          state.receiptStore = data.receipt_store;
+          changed = true;
+        }
+        if (Array.isArray(data.receipt_draft) && JSON.stringify(data.receipt_draft) !== JSON.stringify(receiptDraft)) {
+          receiptDraft = data.receipt_draft;
+          changed = true;
+        }
         if (changed) {
           saveState();
           render();
+          syncReceiptModalFromState();
         }
       }
 
@@ -2157,8 +2184,18 @@
             if (typeof row.alert_seq === 'number' && row.alert_seq > state.alertSeq) {
               state.alertSeq = row.alert_seq;
             }
+            if (typeof row.receipt_modal_open === 'boolean') {
+              state.receiptModalOpen = row.receipt_modal_open;
+            }
+            if (row.receipt_store) {
+              state.receiptStore = row.receipt_store;
+            }
+            if (Array.isArray(row.receipt_draft)) {
+              receiptDraft = row.receipt_draft;
+            }
             saveState();
             render();
+            syncReceiptModalFromState();
           })
           .subscribe((status) => {
             if (status === 'SUBSCRIBED') {
@@ -3076,32 +3113,145 @@
         render();
       });
 
-      function buildReceiptDraft() {
+      let receiptStream = null;
+      let tesseractLoadPromise = null;
+
+      function loadTesseract() {
+        if (window.Tesseract) return Promise.resolve(window.Tesseract);
+        if (tesseractLoadPromise) return tesseractLoadPromise;
+        tesseractLoadPromise = new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+          s.onload = () => resolve(window.Tesseract);
+          s.onerror = () => reject(new Error('OCR indisponible'));
+          document.head.appendChild(s);
+        });
+        return tesseractLoadPromise;
+      }
+
+      async function stopReceiptCamera() {
+        if (receiptStream) {
+          receiptStream.getTracks().forEach((t) => t.stop());
+          receiptStream = null;
+        }
+        $('receiptCameraBox').classList.add('hidden');
+      }
+
+      async function startReceiptCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('Caméra non supportée sur ce navigateur');
+          return;
+        }
+        try {
+          await stopReceiptCamera();
+          const constraints = [
+            { video: { facingMode: { ideal: 'environment' } }, audio: false },
+            { video: true, audio: false }
+          ];
+          let stream = null;
+          for (const c of constraints) {
+            try { stream = await navigator.mediaDevices.getUserMedia(c); break; } catch (_) {}
+          }
+          if (!stream) throw new Error('Aucune caméra détectée');
+          receiptStream = stream;
+          $('receiptVideo').srcObject = stream;
+          $('receiptCameraBox').classList.remove('hidden');
+        } catch (err) {
+          showToast('Caméra PC indisponible : utilise « Choisir un fichier »');
+        }
+      }
+
+      function parseReceiptLinesFromText(rawText) {
+        const lines = String(rawText || '')
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        const parsed = [];
+        for (const line of lines) {
+          if (/total|tva|cb|carte|rendu|avoir|merci|ticket|euro/i.test(line) && !/[a-z]{4,}.*\d+[.,]\d{2}/i.test(line)) continue;
+          const m = line.match(/(.+?)\s+(-?\d+[.,]\d{2})\s*€?$/);
+          if (!m) continue;
+          const label = m[1].replace(/[*#\-–—]+$/g, '').trim();
+          const price = parseFloat(m[2].replace(',', '.'));
+          if (label.length >= 2 && !Number.isNaN(price) && price > 0 && price < 500) {
+            parsed.push({ label, price });
+          }
+        }
+        return parsed;
+      }
+
+      async function runReceiptOcr(source) {
+        $('receiptOcrStatus').textContent = 'Lecture du ticket en cours (OCR)…';
+        try {
+          const T = await loadTesseract();
+          const { data } = await T.recognize(source, 'fra+eng');
+          const detected = parseReceiptLinesFromText(data?.text || '');
+          if (!detected.length) {
+            $('receiptOcrStatus').textContent = 'Aucun prix détecté automatiquement : vérifie ou saisis les prix ci-dessous.';
+            return;
+          }
+          const inCart = state.items.filter((i) => i.inCart);
+          receiptDraft = receiptDraft.map((line) => {
+            const item = inCart.find((it) => it.id === line.itemId) || state.items.find((it) => it.id === line.itemId);
+            if (!item) return line;
+            const needle = displayName(item).toLowerCase();
+            const hit = detected.find((d) => d.label.toLowerCase().includes(needle) || needle.includes(d.label.toLowerCase().slice(0, 5)));
+            if (!hit) return line;
+            const ticketPrice = Number(hit.price.toFixed(2));
+            let kind = 'empty';
+            let choice = 'receipt';
+            if (typeof item.manualPrice === 'number') {
+              if (Math.abs(item.manualPrice - ticketPrice) <= TOLERANCE) {
+                kind = 'match';
+                choice = 'manual';
+              } else {
+                kind = 'conflict';
+              }
+            }
+            return { ...line, detectedLabel: hit.label, ticketPrice, kind, choice };
+          });
+          $('receiptOcrStatus').textContent = `${detected.length} ligne(s) détectée(s) sur le ticket.`;
+          renderReceiptDraft();
+          supaUpdateSession({ receipt_draft: receiptDraft });
+        } catch (err) {
+          $('receiptOcrStatus').textContent = 'OCR indisponible hors ligne : saisis les prix manuellement.';
+        }
+      }
+
+      function syncReceiptModalFromState() {
+        const modal = $('receiptModal');
+        if (state.receiptModalOpen && state.mode === 'checkout') {
+          if (modal.classList.contains('hidden')) {
+            $('receiptStore').value = state.receiptStore || state.store;
+            $('receiptStoreConfirm').checked = false;
+            updateReceiptStoreHint();
+            if (!receiptDraft.length) buildReceiptDraft(false);
+            else renderReceiptDraft();
+            modal.classList.remove('hidden');
+          }
+        } else if (!state.receiptModalOpen && !modal.classList.contains('hidden')) {
+          stopReceiptCamera();
+          modal.classList.add('hidden');
+        }
+      }
+
+      function buildReceiptDraft(shouldSync = true) {
         const inCart = state.items.filter((i) => i.inCart);
         receiptDraft = inCart.map((item, idx) => {
           const cat = findCatalogProduct(item.productId);
-          const base = typeof cat?.lastPrice === 'number' ? cat.lastPrice : 0;
+          const hasManual = typeof item.manualPrice === 'number' && !Number.isNaN(item.manualPrice);
+          const base = hasManual ? item.manualPrice : (typeof cat?.lastPrice === 'number' ? cat.lastPrice : 0);
           let ticketPrice = Number(base.toFixed(2));
-          let kind = 'empty';
-          let choice = 'receipt';
-          let promo = false;
-
-          if (typeof item.manualPrice === 'number') {
-            const diff = Math.abs(item.manualPrice - ticketPrice);
-            if (diff <= TOLERANCE) {
-              ticketPrice = item.manualPrice;
-              kind = 'match';
-              choice = 'manual';
-            } else {
-              kind = 'conflict';
-            }
-          } else {
-            promo = idx === 0;
-          }
+          let kind = hasManual ? 'match' : 'empty';
+          let choice = hasManual ? 'manual' : 'receipt';
+          let promo = !hasManual && idx === 0;
 
           return { itemId: item.id, ticketPrice, kind, choice, promo };
         });
         renderReceiptDraft();
+        if (shouldSync) {
+          supaUpdateSession({ receipt_draft: receiptDraft });
+        }
       }
 
       function renderReceiptDraft() {
@@ -3157,14 +3307,42 @@
       });
 
       $('btnOpenReceipt').addEventListener('click', () => {
+        state.receiptModalOpen = true;
+        state.receiptStore = state.store;
         $('receiptStore').value = state.store;
         $('receiptStoreConfirm').checked = false;
+        $('receiptOcrStatus').textContent = '';
         updateReceiptStoreHint();
         $('receiptPreview').classList.add('hidden');
         $('receiptFile').value = '';
         selectedReceiptFile = null;
-        buildReceiptDraft();
+        buildReceiptDraft(false);
+        supaUpdateSession({
+          mode: 'checkout',
+          receipt_modal_open: true,
+          receipt_store: state.store,
+          receipt_draft: receiptDraft
+        });
         $('receiptModal').classList.remove('hidden');
+      });
+
+      $('btnReceiptCamera').addEventListener('click', startReceiptCamera);
+      $('btnReceiptCameraStop').addEventListener('click', stopReceiptCamera);
+      $('btnReceiptCapture').addEventListener('click', async () => {
+        const video = $('receiptVideo');
+        if (!video.videoWidth) return;
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+        $('receiptPreview').src = dataUrl;
+        $('receiptPreview').classList.remove('hidden');
+        canvas.toBlob((blob) => {
+          if (blob) selectedReceiptFile = new File([blob], 'ticket-camera.jpg', { type: 'image/jpeg' });
+        }, 'image/jpeg', 0.9);
+        await stopReceiptCamera();
+        await runReceiptOcr(canvas);
       });
 
       $('receiptFile').addEventListener('change', (e) => {
@@ -3174,7 +3352,8 @@
         const url = URL.createObjectURL(file);
         $('receiptPreview').src = url;
         $('receiptPreview').classList.remove('hidden');
-        buildReceiptDraft();
+        buildReceiptDraft(false);
+        runReceiptOcr(file);
       });
 
       $('receiptLines').addEventListener('click', (e) => {
@@ -3272,6 +3451,9 @@
           }
         }
 
+        state.receiptModalOpen = false;
+        supaUpdateSession({ receipt_modal_open: false, receipt_draft: [] });
+        stopReceiptCamera();
         $('receiptModal').classList.add('hidden');
         selectedReceiptFile = null;
         saveState();
