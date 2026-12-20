@@ -2932,6 +2932,7 @@
         let labels = [];
         if (compMode === 'list') {
           const seen = new Set();
+          // 1. Articles de la liste/caddie en cours
           state.items.forEach((it) => {
             const lbl = displayName(it);
             const key = lbl.toLowerCase();
@@ -2940,9 +2941,34 @@
               labels.push(lbl);
             }
           });
+          // 2. Si la liste en cours est vide (course déjà validée), on reprend la dernière course validée
           if (!labels.length) {
-            $('compListLeft').innerHTML = '<div class="empty-box" style="padding:12px;font-size:12px;">Ta liste de courses est vide.</div>';
-            $('compListRight').innerHTML = '<div class="empty-box" style="padding:12px;font-size:12px;">Ta liste de courses est vide.</div>';
+            const lastPur = state.lastPurchaseSummary || (Array.isArray(state.purchases) && state.purchases[0]) || null;
+            if (lastPur && Array.isArray(lastPur.items)) {
+              lastPur.items.forEach((it) => {
+                const lbl = it.name || '';
+                const key = lbl.toLowerCase();
+                if (lbl && !seen.has(key)) {
+                  seen.add(key);
+                  labels.push(lbl);
+                }
+              });
+            }
+          }
+          // 3. Dernier repli : les produits enregistrés dans les observations de prix
+          if (!labels.length && Array.isArray(state.observations)) {
+            state.observations.forEach((o) => {
+              const lbl = o.label || '';
+              const key = lbl.toLowerCase();
+              if (lbl && !seen.has(key)) {
+                seen.add(key);
+                labels.push(lbl);
+              }
+            });
+          }
+          if (!labels.length) {
+            $('compListLeft').innerHTML = '<div class="empty-box" style="padding:12px;font-size:12px;">Aucun article à comparer pour le moment.</div>';
+            $('compListRight').innerHTML = '<div class="empty-box" style="padding:12px;font-size:12px;">Aucun article à comparer pour le moment.</div>';
             $('compTotalLeft').textContent = '—';
             $('compTotalRight').textContent = '—';
             return;
