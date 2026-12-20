@@ -1691,17 +1691,56 @@
               .eq('household_id', activeHouseholdId);
             memRows = rowsBasic || [];
           }
-          membersCount = Math.max(1, memRows.length);
+          // Dédupliquer par user_id au cas où plusieurs lignes existent pour le même membre
+          const uniqueMap = new Map();
+          for (const r of memRows) {
+            if (!r || !r.user_id) continue;
+            const prev = uniqueMap.get(r.user_id);
+            const hasName = r.display_name && String(r.display_name).trim();
+            const hasEmail = r.email && String(r.email).trim();
+            if (!prev || (!prev.display_name && hasName) || (!prev.email && hasEmail)) {
+              uniqueMap.set(r.user_id, r);
+            }
+          }
+          const uniqueRows = Array.from(uniqueMap.values());
+          membersCount = Math.max(1, uniqueRows.length);
           const myLocalPseudo = localStorage.getItem('simplyhome_pseudo') || (currentUser?.email ? currentUser.email.split('@')[0] : 'Moi');
-          roomMembers = memRows.map((r, i) => {
+
+          // Récupérer aussi les emails des invitations acceptées pour ce foyer (secours si email absent de household_members)
+          let invitedEmailMap = new Map();
+          try {
+            const { data: invRows } = await sb
+              .from('household_invitations')
+              .select('invited_email, status')
+              .eq('household_id', activeHouseholdId);
+            if (Array.isArray(invRows)) {
+              invRows.forEach((inv) => {
+                if (inv.invited_email) {
+                  invitedEmailMap.set(String(inv.invited_email).toLowerCase(), inv.invited_email);
+                }
+              });
+            }
+          } catch (_) {}
+
+          const fallbackEmails = Array.from(invitedEmailMap.values()).filter(
+            (em) => em.toLowerCase() !== String(currentUser?.email || '').toLowerCase()
+          );
+          let fallbackIdx = 0;
+
+          roomMembers = uniqueRows.map((r, i) => {
+            if (r.user_id === currentUser?.id) {
+              const mine = (r.display_name && String(r.display_name).trim()) || myLocalPseudo;
+              return { user_id: r.user_id, name: mine };
+            }
             if (r.display_name && String(r.display_name).trim()) {
               return { user_id: r.user_id, name: String(r.display_name).trim() };
             }
             if (r.email && String(r.email).trim()) {
               return { user_id: r.user_id, name: String(r.email).split('@')[0] };
             }
-            if (r.user_id === currentUser?.id) {
-              return { user_id: r.user_id, name: myLocalPseudo };
+            if (fallbackIdx < fallbackEmails.length) {
+              const em = fallbackEmails[fallbackIdx++];
+              return { user_id: r.user_id, name: em.split('@')[0] };
             }
             return { user_id: r.user_id, name: `Invité ${i + 1}` };
           });
@@ -1892,11 +1931,18 @@
         if (clean) localStorage.setItem('simplyhome_pseudo', clean);
         if (!sb || !currentUser || !hhId || !clean) return;
         try {
-          await sb
+          const { error } = await sb
             .from('household_members')
             .update({ display_name: clean, email: currentUser.email || null })
             .eq('household_id', hhId)
             .eq('user_id', currentUser.id);
+          if (error) {
+            await sb
+              .from('household_members')
+              .update({ display_name: clean })
+              .eq('household_id', hhId)
+              .eq('user_id', currentUser.id);
+          }
         } catch (_) {
           // Colonne display_name optionnelle côté Supabase : on ne bloque pas l'entrée
         }
