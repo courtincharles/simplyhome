@@ -3374,33 +3374,79 @@
           }
         }
 
-        const obsEntry = {
-          id: 'o_' + uid(),
-          productId: item.productId,
-          parentId: item.parentId || null,
-          label: displayName(item),
-          store,
-          price,
-          unit: cat?.unit || 'unité',
-          date,
-          promo: false
-        };
-        state.observations.unshift(obsEntry);
+        const labelText = displayName(item).trim();
+        const normLabel = labelText.toLowerCase();
+        const normStore = normalizeStoreKey(store).toLowerCase();
+
+        let obsEntry = state.observations.find(
+          (o) => normalizeStoreKey(o.store).toLowerCase() === normStore && String(o.label || '').trim().toLowerCase() === normLabel
+        );
+
+        if (obsEntry) {
+          obsEntry.price = price;
+          obsEntry.date = date;
+          obsEntry.promo = false;
+          obsEntry.productId = item.productId || obsEntry.productId || null;
+          obsEntry.parentId = item.parentId || obsEntry.parentId || null;
+          // Déplacer en tête de liste (plus récent)
+          state.observations = [obsEntry, ...state.observations.filter((o) => o !== obsEntry)];
+        } else {
+          obsEntry = {
+            id: 'o_' + uid(),
+            productId: item.productId,
+            parentId: item.parentId || null,
+            label: labelText,
+            store,
+            price,
+            unit: cat?.unit || 'unité',
+            date,
+            promo: false
+          };
+          state.observations.unshift(obsEntry);
+        }
 
         if (sb && supaReady && !state.offline && activeHouseholdId) {
           try {
-            const { data: insertedObs } = await sb.from('price_observations').insert({
-              household_id: activeHouseholdId,
-              store_name: store,
-              raw_label: displayName(item),
-              price_paid: price,
-              is_promo: false
-            }).select().single();
-            if (insertedObs && insertedObs.id) {
-              obsEntry.id = insertedObs.id;
+            const nowIso = new Date().toISOString();
+            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(obsEntry.id));
+            if (isUuid) {
+              const { error: updErr } = await sb
+                .from('price_observations')
+                .update({ price_paid: price, is_promo: false, bought_at: nowIso, raw_label: labelText })
+                .eq('id', obsEntry.id);
+              if (updErr) console.warn('price_observations manual update error:', updErr);
+            } else {
+              const { data: existingRows } = await sb
+                .from('price_observations')
+                .select('id')
+                .eq('household_id', activeHouseholdId)
+                .ilike('store_name', store)
+                .ilike('raw_label', labelText)
+                .limit(1);
+
+              if (existingRows && existingRows.length > 0) {
+                const targetId = existingRows[0].id;
+                obsEntry.id = targetId;
+                await sb
+                  .from('price_observations')
+                  .update({ price_paid: price, is_promo: false, bought_at: nowIso, raw_label: labelText })
+                  .eq('id', targetId);
+              } else {
+                const { data: insertedObs } = await sb.from('price_observations').insert({
+                  household_id: activeHouseholdId,
+                  store_name: store,
+                  raw_label: labelText,
+                  price_paid: price,
+                  is_promo: false,
+                  bought_at: nowIso
+                }).select().single();
+                if (insertedObs && insertedObs.id) {
+                  obsEntry.id = insertedObs.id;
+                }
+              }
             }
           } catch (err) {
-            console.warn('price_observations manual insert error:', err);
+            console.warn('price_observations manual upsert error:', err);
           }
         }
       }
@@ -4030,34 +4076,90 @@
             }
           }
 
-          const obsEntry = {
-            id: 'o_' + uid(),
-            productId: item.productId,
-            parentId: item.parentId || null,
-            label: displayName(item),
-            store,
-            price: finalPrice,
-            unit: cat?.unit || 'unité',
-            date,
-            promo: Boolean(line.promo)
-          };
-          state.observations.unshift(obsEntry);
+          const labelText = displayName(item).trim();
+          const normLabel = labelText.toLowerCase();
+          const normStore = normalizeStoreKey(store).toLowerCase();
+
+          let obsEntry = state.observations.find(
+            (o) => normalizeStoreKey(o.store).toLowerCase() === normStore && String(o.label || '').trim().toLowerCase() === normLabel
+          );
+
+          if (obsEntry) {
+            obsEntry.price = finalPrice;
+            obsEntry.date = date;
+            obsEntry.promo = Boolean(line.promo);
+            obsEntry.productId = item.productId || obsEntry.productId || null;
+            obsEntry.parentId = item.parentId || obsEntry.parentId || null;
+            state.observations = [obsEntry, ...state.observations.filter((o) => o !== obsEntry)];
+          } else {
+            obsEntry = {
+              id: 'o_' + uid(),
+              productId: item.productId,
+              parentId: item.parentId || null,
+              label: labelText,
+              store,
+              price: finalPrice,
+              unit: cat?.unit || 'unité',
+              date,
+              promo: Boolean(line.promo)
+            };
+            state.observations.unshift(obsEntry);
+          }
 
           if (sb && supaReady && !state.offline) {
             try {
-              const { data: insertedObs } = await sb.from('price_observations').insert({
-                household_id: activeHouseholdId,
-                store_name: store,
-                raw_label: displayName(item),
-                price_paid: finalPrice,
-                is_promo: Boolean(line.promo),
-                receipt_path: uploadedReceiptPath
-              }).select().single();
-              if (insertedObs && insertedObs.id) {
-                obsEntry.id = insertedObs.id;
+              const nowIso = new Date().toISOString();
+              const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(obsEntry.id));
+              if (isUuid) {
+                await sb
+                  .from('price_observations')
+                  .update({
+                    price_paid: finalPrice,
+                    is_promo: Boolean(line.promo),
+                    receipt_path: uploadedReceiptPath,
+                    bought_at: nowIso,
+                    raw_label: labelText
+                  })
+                  .eq('id', obsEntry.id);
+              } else {
+                const { data: existingRows } = await sb
+                  .from('price_observations')
+                  .select('id')
+                  .eq('household_id', activeHouseholdId)
+                  .ilike('store_name', store)
+                  .ilike('raw_label', labelText)
+                  .limit(1);
+
+                if (existingRows && existingRows.length > 0) {
+                  const targetId = existingRows[0].id;
+                  obsEntry.id = targetId;
+                  await sb
+                    .from('price_observations')
+                    .update({
+                      price_paid: finalPrice,
+                      is_promo: Boolean(line.promo),
+                      receipt_path: uploadedReceiptPath,
+                      bought_at: nowIso,
+                      raw_label: labelText
+                    })
+                    .eq('id', targetId);
+                } else {
+                  const { data: insertedObs } = await sb.from('price_observations').insert({
+                    household_id: activeHouseholdId,
+                    store_name: store,
+                    raw_label: labelText,
+                    price_paid: finalPrice,
+                    is_promo: Boolean(line.promo),
+                    receipt_path: uploadedReceiptPath,
+                    bought_at: nowIso
+                  }).select().single();
+                  if (insertedObs && insertedObs.id) {
+                    obsEntry.id = insertedObs.id;
+                  }
+                }
               }
             } catch (err) {
-              console.warn('price_observations insert error:', err);
+              console.warn('price_observations upsert error:', err);
             }
           }
         }
