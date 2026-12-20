@@ -944,8 +944,9 @@
             <button type="button" id="btnInviteFriend" class="btn btn-amber">✉️ Inviter un ami</button>
           </div>
           <div class="card">
-            <form id="addShoppingForm" class="form-row">
-              <input id="shoppingInput" class="input" type="text" placeholder="Ajouter un produit…" autocomplete="off" />
+            <form id="addShoppingForm" class="form-row" style="flex-wrap:wrap;">
+              <input id="shoppingInput" class="input" style="flex:1 1 180px;min-width:0;" type="text" placeholder="Ajouter un produit…" autocomplete="off" />
+              <input id="shoppingPriceInput" class="input" style="flex:0 0 92px;text-align:right;" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Prix €" aria-label="Prix du produit" />
               <button type="submit" class="btn btn-primary" style="padding:0 16px;font-size:16px;">+</button>
             </form>
             <div id="suggestionsBox" class="suggestions hidden"></div>
@@ -2057,9 +2058,18 @@
         return item.note ? `${base} (${item.note})` : base;
       }
 
-      function addProductToTrip(name, { parentId = null, note = '', urgent = false } = {}) {
+      async function addProductToTrip(name, { parentId = null, note = '', urgent = false, price = null, store = null } = {}) {
         const trimmed = name.trim();
         if (!trimmed) return;
+
+        const chosenStore = store || state.store;
+        let parsedPrice = null;
+        if (typeof price === 'number' && !Number.isNaN(price) && price >= 0) {
+          parsedPrice = Number(price.toFixed(2));
+        } else if (typeof price === 'string' && price.trim() !== '') {
+          const v = parseFloat(price.trim().replace(',', '.'));
+          if (!Number.isNaN(v) && v >= 0) parsedPrice = Number(v.toFixed(2));
+        }
 
         let prod = state.catalog.find((c) => c.name.toLowerCase() === trimmed.toLowerCase());
         if (!prod) {
@@ -2069,9 +2079,9 @@
             name: trimmed,
             parentId: detectedParent,
             unit: 'unité',
-            lastPrice: null,
-            lastDate: '',
-            lastStore: state.store
+            lastPrice: parsedPrice,
+            lastDate: parsedPrice !== null ? todayShort() : '',
+            lastStore: chosenStore
           };
           state.catalog.unshift(prod);
         }
@@ -2083,8 +2093,9 @@
           baseLabel: prod.name,
           customLabel: '',
           note: note.trim(),
-          manualPrice: null,
-          priceSource: 'none',
+          manualPrice: parsedPrice,
+          priceSource: parsedPrice !== null ? 'manual' : 'none',
+          priceStore: chosenStore,
           inCart: false,
           isNew: true,
           urgentInQueue: urgent && state.mode === 'checkout'
@@ -2100,6 +2111,11 @@
           state.activeTab = 'liste';
           supaUpdateSession({ mode: 'shopping' });
         }
+
+        if (parsedPrice !== null) {
+          await recordPriceForStore(item, parsedPrice, chosenStore);
+        }
+
         saveState();
         render();
         supaInsertItem(item);
@@ -2501,7 +2517,7 @@
         $('suggestionsBox').classList.remove('hidden');
       });
 
-      $('suggestionsBox').addEventListener('click', (e) => {
+      $('suggestionsBox').addEventListener('click', async (e) => {
         const sugBtn = e.target.closest('[data-suggest-id]');
         if (sugBtn) {
           const prod = findCatalogProduct(sugBtn.dataset.suggestId);
@@ -2512,8 +2528,13 @@
         }
         const createBtn = e.target.closest('[data-create-exact]');
         if (createBtn) {
-          addProductToTrip(createBtn.dataset.createExact, { parentId: createBtn.dataset.parentId || null });
+          await addProductToTrip(createBtn.dataset.createExact, {
+            parentId: createBtn.dataset.parentId || null,
+            price: $('shoppingPriceInput').value,
+            store: state.store
+          });
           $('shoppingInput').value = '';
+          $('shoppingPriceInput').value = '';
           $('suggestionsBox').classList.add('hidden');
         }
       });
@@ -2525,12 +2546,14 @@
         if (prod) addProductToTrip(prod.name, { parentId: prod.parentId });
       });
 
-      $('addShoppingForm').addEventListener('submit', (e) => {
+      $('addShoppingForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const val = $('shoppingInput').value.trim();
         if (!val) return;
-        addProductToTrip(val);
+        const priceVal = $('shoppingPriceInput').value;
+        await addProductToTrip(val, { price: priceVal, store: state.store });
         $('shoppingInput').value = '';
+        $('shoppingPriceInput').value = '';
         $('suggestionsBox').classList.add('hidden');
       });
 
