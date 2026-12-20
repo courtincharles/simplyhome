@@ -819,6 +819,88 @@
       border-color: var(--primary);
       background: var(--primary-soft);
     }
+
+    .comp-mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #e2e8f0;
+      padding: 4px;
+      border-radius: 12px;
+    }
+
+    .comp-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      align-items: start;
+    }
+
+    .comp-col {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .comp-col-header {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .comp-col-total {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--primary-dark);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .comp-row-card {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      border-radius: 11px;
+      padding: 8px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .comp-row-card.is-cheapest {
+      border-color: #6ee7b7;
+      background: var(--primary-soft);
+    }
+
+    .comp-row-card.is-missing {
+      opacity: 0.65;
+      border-style: dashed;
+    }
+
+    .comp-row-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .comp-row-price {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--primary-dark);
+    }
+
+    .comp-row-meta {
+      font-size: 10px;
+      color: var(--muted);
+    }
   </style>
 </head>
 <body>
@@ -1066,27 +1148,76 @@
           <div id="pricesList" class="item-list"></div>
         </section>
 
-        <!-- VUE SECONDAIRE : COMPARATEUR -->
+        <!-- VUE SECONDAIRE : COMPARATEUR 2 COLONNES -->
         <section id="viewComparator" class="item-list hidden">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <div>
               <h2 style="margin:0;font-size:17px;font-weight:800;">Comparateur enseignes</h2>
-              <p style="margin:0;font-size:12px;color:var(--muted);">Produits & variantes regroupés par parent</p>
+              <p style="margin:0;font-size:12px;color:var(--muted);">Comparez 2 enseignes côte à côte</p>
             </div>
             <button type="button" class="btn" data-view="back">← Retour</button>
           </div>
 
-          <div class="card form-row" style="align-items:center;flex-wrap:wrap;">
-            <select id="compFilter" class="select" style="flex:1 1 180px;">
-              <option value="all">Tous les produits / parents</option>
-            </select>
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer;">
-              <input id="compExcludePromo" type="checkbox" />
-              <span>Hors promo</span>
-            </label>
+          <div class="comp-mode-tabs">
+            <button type="button" id="compModeList" class="tab-btn active" style="padding:8px;font-size:12px;">
+              🛒 Comparer ma liste
+            </button>
+            <button type="button" id="compModeProduct" class="tab-btn" style="padding:8px;font-size:12px;">
+              🔍 Comparer un produit
+            </button>
           </div>
 
-          <div id="comparatorList" class="item-list"></div>
+          <div id="compProductSearchCard" class="card hidden" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="form-row">
+              <input id="compProductInput" class="input" type="text" placeholder="Ex: Panzani torti, lait, café…" autocomplete="off" />
+              <button type="button" id="btnCompProductClear" class="btn">Effacer</button>
+            </div>
+            <div id="compProductHint" style="font-size:11px;color:var(--muted);">
+              Tape un produit : s’il existe dans la base de l’enseigne choisie, il apparaît dans la colonne correspondante.
+            </div>
+          </div>
+
+          <div class="comp-grid">
+            <div class="comp-col">
+              <div class="comp-col-header">
+                <select id="compStoreLeft" class="store-select" style="width:100%;" aria-label="Enseigne gauche">
+                  <option value="Leclerc">Leclerc</option>
+                  <option value="Carrefour">Carrefour</option>
+                  <option value="Lidl">Lidl</option>
+                  <option value="Intermarché">Intermarché</option>
+                  <option value="Auchan">Auchan</option>
+                  <option value="Casino">Casino</option>
+                  <option value="Monoprix">Monoprix</option>
+                  <option value="Autre">Autre</option>
+                </select>
+                <div class="comp-col-total">
+                  <span>Total estimé</span>
+                  <span id="compTotalLeft">—</span>
+                </div>
+              </div>
+              <div id="compListLeft" class="item-list"></div>
+            </div>
+
+            <div class="comp-col">
+              <div class="comp-col-header">
+                <select id="compStoreRight" class="store-select" style="width:100%;" aria-label="Enseigne droite">
+                  <option value="Leclerc">Leclerc</option>
+                  <option value="Carrefour" selected>Carrefour</option>
+                  <option value="Lidl">Lidl</option>
+                  <option value="Intermarché">Intermarché</option>
+                  <option value="Auchan">Auchan</option>
+                  <option value="Casino">Casino</option>
+                  <option value="Monoprix">Monoprix</option>
+                  <option value="Autre">Autre</option>
+                </select>
+                <div class="comp-col-total">
+                  <span>Total estimé</span>
+                  <span id="compTotalRight">—</span>
+                </div>
+              </div>
+              <div id="compListRight" class="item-list"></div>
+            </div>
+          </div>
         </section>
       </main>
     </div>
@@ -1294,6 +1425,10 @@
       let undoTimer = null;
       let renameTargetId = null;
       let receiptDraft = [];
+      let compMode = 'list'; // 'list' | 'product'
+      let compStoreLeft = state.store || 'Leclerc';
+      let compStoreRight = (state.store === 'Carrefour') ? 'Intermarché' : 'Carrefour';
+      let compQuery = '';
 
       function loadState() {
         try {
@@ -2467,57 +2602,145 @@
         }).join('');
       }
 
-      function renderComparatorView() {
-        const filterSel = $('compFilter');
-        const prevVal = filterSel.value;
-        const parents = state.catalog.filter((c) => !c.parentId);
-        filterSel.innerHTML = '<option value="all">Tous les produits / parents</option>' +
-          parents.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-        if (parents.some((p) => p.id === prevVal)) filterSel.value = prevVal;
+      function findStoreMatchForLabel(label, storeName) {
+        const target = String(label || '').trim().toLowerCase();
+        const st = normalizeStoreKey(storeName);
+        if (!target) return null;
 
-        const excludePromo = $('compExcludePromo').checked;
-        const rows = state.observations.filter((o) => {
-          if (excludePromo && o.promo) return false;
-          if (filterSel.value === 'all') return true;
-          return o.productId === filterSel.value || o.parentId === filterSel.value;
+        // 1. Chercher dans le catalogue rattaché à l'enseigne
+        const catMatch = state.catalog.find((c) => {
+          if (!isProductAvailableInStore(c, st)) return false;
+          const n = c.name.toLowerCase();
+          return n === target || n.includes(target) || target.includes(n);
         });
 
-        const groups = {};
-        rows.forEach((o) => {
-          const key = o.parentId ? (findCatalogProduct(o.parentId)?.name || o.label) : o.label;
-          (groups[key] ||= []).push(o);
-        });
-
-        const keys = Object.keys(groups);
-        if (!keys.length) {
-          $('comparatorList').innerHTML = '<div class="empty-box">Aucune course enregistrée pour le moment.</div>';
-          return;
+        if (catMatch) {
+          const sp = getStorePriceInfo(catMatch.id, st);
+          const latestObs = state.observations.find((o) =>
+            normalizeStoreKey(o.store) === st &&
+            (o.productId === catMatch.id || o.label.toLowerCase().includes(target))
+          );
+          const price = sp ? sp.price : (latestObs ? latestObs.price : (normalizeStoreKey(catMatch.lastStore) === st ? catMatch.lastPrice : null));
+          const date = sp ? sp.date : (latestObs ? latestObs.date : (catMatch.lastDate || ''));
+          return { name: catMatch.name, price, date };
         }
 
-        $('comparatorList').innerHTML = keys.map((key) => {
-          const entries = groups[key].sort((a, b) => a.price - b.price);
-          const best = entries[0].price;
+        // 2. Fallback sur les observations de prix de l'enseigne
+        const obsMatch = state.observations.find((o) =>
+          normalizeStoreKey(o.store) === st && o.label.toLowerCase().includes(target)
+        );
+        if (obsMatch) {
+          return { name: obsMatch.label, price: obsMatch.price, date: obsMatch.date };
+        }
+        return null;
+      }
+
+      function renderComparatorColumn(entries, isLeft) {
+        let total = 0;
+        let hasAnyPrice = false;
+        const html = entries.map((e) => {
+          if (!e.match) {
+            return `
+              <div class="comp-row-card is-missing">
+                <div class="comp-row-title">${esc(e.queryLabel)}</div>
+                <div class="comp-row-meta">Absent de la base ${esc(e.store)}</div>
+              </div>
+            `;
+          }
+          const hasPrice = typeof e.match.price === 'number' && !Number.isNaN(e.match.price);
+          if (hasPrice) {
+            total += e.match.price;
+            hasAnyPrice = true;
+          }
+          const cheapestCls = e.isCheapest ? 'is-cheapest' : '';
           return `
-            <div class="card">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <strong style="font-size:14px;">${esc(key)}</strong>
-                <span style="font-size:12px;font-weight:800;color:var(--primary-dark);">Min: ${fmtEur(best)}</span>
-              </div>
-              <div class="item-list">
-                ${entries.map((e) => `
-                  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:10px;background:${e.price === best ? 'var(--primary-soft)' : 'var(--surface-2)'};font-size:12px;">
-                    <div>
-                      <strong>${esc(e.store)}</strong> · <span>${esc(e.label)}</span>
-                      <span style="color:var(--muted);">(${esc(e.date)})</span>
-                      ${e.promo ? '<span class="tag tag-promo">Promo</span>' : ''}
-                    </div>
-                    <strong>${fmtEur(e.price)} / ${esc(e.unit)}</strong>
-                  </div>
-                `).join('')}
-              </div>
+            <div class="comp-row-card ${cheapestCls}">
+              <div class="comp-row-title">${esc(e.match.name)}</div>
+              <div class="comp-row-price">${hasPrice ? fmtEur(e.match.price) : 'Prix non renseigné'}</div>
+              <div class="comp-row-meta">${e.match.date ? `MAJ ${esc(e.match.date)}` : esc(e.store)}</div>
             </div>
           `;
         }).join('');
+
+        return {
+          html: html || '<div class="empty-box" style="padding:12px;font-size:12px;">Aucun produit</div>',
+          totalText: hasAnyPrice ? fmtEur(total) : '—'
+        };
+      }
+
+      function renderComparatorView() {
+        $('compModeList').classList.toggle('active', compMode === 'list');
+        $('compModeProduct').classList.toggle('active', compMode === 'product');
+        $('compProductSearchCard').classList.toggle('hidden', compMode !== 'product');
+
+        if ($('compStoreLeft').value !== compStoreLeft) $('compStoreLeft').value = compStoreLeft;
+        if ($('compStoreRight').value !== compStoreRight) $('compStoreRight').value = compStoreRight;
+
+        const leftStore = compStoreLeft;
+        const rightStore = compStoreRight;
+
+        let labels = [];
+        if (compMode === 'list') {
+          const seen = new Set();
+          state.items.forEach((it) => {
+            const lbl = displayName(it);
+            const key = lbl.toLowerCase();
+            if (!seen.has(key)) {
+              seen.add(key);
+              labels.push(lbl);
+            }
+          });
+          if (!labels.length) {
+            $('compListLeft').innerHTML = '<div class="empty-box" style="padding:12px;font-size:12px;">Ta liste de courses est vide.</div>';
+            $('compListRight').innerHTML = '<div class="empty-box" style="padding:12px;font-size:12px;">Ta liste de courses est vide.</div>';
+            $('compTotalLeft').textContent = '—';
+            $('compTotalRight').textContent = '—';
+            return;
+          }
+        } else {
+          const q = compQuery.trim();
+          if (!q) {
+            $('compListLeft').innerHTML = '<div class="empty-box" style="padding:12px;font-size:12px;">Saisis un produit ci-dessus.</div>';
+            $('compListRight').innerHTML = '<div class="empty-box" style="padding:12px;font-size:12px;">Saisis un produit ci-dessus.</div>';
+            $('compTotalLeft').textContent = '—';
+            $('compTotalRight').textContent = '—';
+            return;
+          }
+          labels = [q];
+        }
+
+        const leftEntries = [];
+        const rightEntries = [];
+
+        labels.forEach((lbl) => {
+          const mLeft = findStoreMatchForLabel(lbl, leftStore);
+          const mRight = findStoreMatchForLabel(lbl, rightStore);
+
+          const pLeft = (mLeft && typeof mLeft.price === 'number') ? mLeft.price : null;
+          const pRight = (mRight && typeof mRight.price === 'number') ? mRight.price : null;
+
+          let leftCheap = false;
+          let rightCheap = false;
+          if (pLeft !== null && pRight !== null) {
+            if (pLeft < pRight) leftCheap = true;
+            else if (pRight < pLeft) rightCheap = true;
+          } else if (pLeft !== null && pRight === null) {
+            leftCheap = true;
+          } else if (pRight !== null && pLeft === null) {
+            rightCheap = true;
+          }
+
+          leftEntries.push({ queryLabel: lbl, store: leftStore, match: mLeft, isCheapest: leftCheap });
+          rightEntries.push({ queryLabel: lbl, store: rightStore, match: mRight, isCheapest: rightCheap });
+        });
+
+        const leftRendered = renderComparatorColumn(leftEntries, true);
+        const rightRendered = renderComparatorColumn(rightEntries, false);
+
+        $('compListLeft').innerHTML = leftRendered.html;
+        $('compListRight').innerHTML = rightRendered.html;
+        $('compTotalLeft').textContent = leftRendered.totalText;
+        $('compTotalRight').textContent = rightRendered.totalText;
       }
 
       $('storeSelect').addEventListener('change', (e) => {
@@ -3060,8 +3283,32 @@
         btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));
       });
 
-      $('compFilter').addEventListener('change', renderComparatorView);
-      $('compExcludePromo').addEventListener('change', renderComparatorView);
+      $('compModeList').addEventListener('click', () => {
+        compMode = 'list';
+        renderComparatorView();
+      });
+      $('compModeProduct').addEventListener('click', () => {
+        compMode = 'product';
+        renderComparatorView();
+        $('compProductInput').focus();
+      });
+      $('compStoreLeft').addEventListener('change', (e) => {
+        compStoreLeft = e.target.value;
+        renderComparatorView();
+      });
+      $('compStoreRight').addEventListener('change', (e) => {
+        compStoreRight = e.target.value;
+        renderComparatorView();
+      });
+      $('compProductInput').addEventListener('input', (e) => {
+        compQuery = e.target.value;
+        renderComparatorView();
+      });
+      $('btnCompProductClear').addEventListener('click', () => {
+        compQuery = '';
+        $('compProductInput').value = '';
+        renderComparatorView();
+      });
 
 
       function subscribeLobbyInvites() {
