@@ -1000,7 +1000,8 @@
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span id="spaceNameLabel" style="font-weight:800;color:var(--primary-dark);">Mon espace</span>
             <span id="membersCountBadge" class="members-pill" title="Membres dans l’espace">1</span>
-            <span id="userEmailLabel" style="font-weight:600;"></span>
+            <span id="roomMembersList" style="font-size:11px;font-weight:700;color:var(--text);"></span>
+            <span id="userEmailLabel" style="font-weight:600;display:none;"></span>
             <select id="storeSelect" class="store-select" aria-label="Choisir l'enseigne">
               <option value="Leclerc">Leclerc</option>
               <option value="Carrefour">Carrefour</option>
@@ -1176,11 +1177,18 @@
 
           <div class="comp-mode-tabs">
             <button type="button" id="compModeList" class="tab-btn active" style="padding:8px;font-size:12px;">
-              🛒 Comparer ma liste
+              🛒 Comparer une liste
             </button>
             <button type="button" id="compModeProduct" class="tab-btn" style="padding:8px;font-size:12px;">
               🔍 Comparer un produit
             </button>
+          </div>
+
+          <div id="compListSelectCard" class="card" style="display:flex;flex-direction:column;gap:6px;">
+            <label for="compListSelect" style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--muted);">
+              Liste de courses à comparer
+            </label>
+            <select id="compListSelect" class="select" style="font-weight:700;" aria-label="Choisir la liste de courses à comparer"></select>
           </div>
 
           <div id="compProductSearchCard" class="card hidden" style="display:flex;flex-direction:column;gap:8px;">
@@ -1238,6 +1246,25 @@
           </div>
         </section>
       </main>
+    </div>
+
+    <!-- MODALE CHOIX DU PSEUDO AVANT D'ENTRER -->
+    <div id="pseudoModal" class="modal-backdrop hidden">
+      <div class="modal-card" style="max-width:380px;">
+        <div class="modal-header">
+          <div>
+            <strong style="font-size:15px;">Votre nom / pseudo</strong>
+            <div style="font-size:12px;color:var(--muted);">Affiché dans la salle pour les autres membres</div>
+          </div>
+          <button type="button" class="btn" data-close="pseudoModal">✕</button>
+        </div>
+        <div class="modal-body">
+          <form id="pseudoForm" class="item-list">
+            <input id="pseudoInput" class="input" type="text" required maxlength="30" placeholder="Ex: Charles, Marie, Julie…" autocomplete="nickname" />
+            <button type="submit" class="btn btn-primary" style="padding:11px;font-size:14px;">Rejoindre la salle</button>
+          </form>
+        </div>
+      </div>
     </div>
 
     <!-- MODALE INVITER UN AMI -->
@@ -1408,6 +1435,9 @@
       let supaSessionId = null;
       let supaReady = false;
       let membersCount = 1;
+      let roomMembers = [];
+      let pendingAcceptInvId = null;
+      let pendingStartSolo = false;
       let realtimeChannel = null;
       let selectedReceiptFile = null;
       let authMode = 'login';
@@ -1465,6 +1495,7 @@
       let compStoreLeft = state.store || 'Leclerc';
       let compStoreRight = (state.store === 'Carrefour') ? 'Intermarché' : 'Carrefour';
       let compQuery = '';
+      let compSelectedList = 'current';
 
       function loadState() {
         try {
@@ -1505,6 +1536,15 @@
         $('lobbyEmailLabel').textContent = currentUser?.email || '';
         $('spaceNameLabel').textContent = activeHouseholdName || 'Mon espace';
         $('membersCountBadge').textContent = String(membersCount);
+        const membersEl = $('roomMembersList');
+        if (membersEl) {
+          if (roomMembers.length > 0) {
+            membersEl.textContent = roomMembers.map((m) => m.name).join(' · ');
+          } else {
+            const myPseudo = localStorage.getItem('simplyhome_pseudo') || (currentUser?.email ? currentUser.email.split('@')[0] : '');
+            membersEl.textContent = myPseudo;
+          }
+        }
 
         const badge = $('inviteBadge');
         if (incomingInvites.length > 0) {
@@ -1637,17 +1677,37 @@
 
         const ids = (members || []).map((m) => m.household_id);
         if (activeHouseholdId) {
-          const { count, error: cntErr } = await sb
+          let memRows = null;
+          const { data: rowsWithName, error: errName } = await sb
             .from('household_members')
-            .select('*', { count: 'exact', head: true })
+            .select('user_id, display_name, email')
             .eq('household_id', activeHouseholdId);
-          if (!cntErr && typeof count === 'number' && count > 0) {
-            membersCount = count;
+          if (!errName && Array.isArray(rowsWithName)) {
+            memRows = rowsWithName;
           } else {
-            membersCount = Math.max(1, ids.length);
+            const { data: rowsBasic } = await sb
+              .from('household_members')
+              .select('user_id')
+              .eq('household_id', activeHouseholdId);
+            memRows = rowsBasic || [];
           }
+          membersCount = Math.max(1, memRows.length);
+          const myLocalPseudo = localStorage.getItem('simplyhome_pseudo') || (currentUser?.email ? currentUser.email.split('@')[0] : 'Moi');
+          roomMembers = memRows.map((r, i) => {
+            if (r.display_name && String(r.display_name).trim()) {
+              return { user_id: r.user_id, name: String(r.display_name).trim() };
+            }
+            if (r.email && String(r.email).trim()) {
+              return { user_id: r.user_id, name: String(r.email).split('@')[0] };
+            }
+            if (r.user_id === currentUser?.id) {
+              return { user_id: r.user_id, name: myLocalPseudo };
+            }
+            return { user_id: r.user_id, name: `Invité ${i + 1}` };
+          });
         } else {
           membersCount = Math.max(1, ids.length);
+          roomMembers = [];
         }
         if (ids.length > 0) {
           const { data: hhRows } = await sb
@@ -1827,14 +1887,61 @@
 
       $('btnOpenSpaces').addEventListener('click', enterLobby);
 
-      $('btnStartSolo').addEventListener('click', async () => {
-        setLobbyMessage(null, '');
+      async function saveMyPseudoToRoom(hhId, pseudo) {
+        const clean = String(pseudo || '').trim();
+        if (clean) localStorage.setItem('simplyhome_pseudo', clean);
+        if (!sb || !currentUser || !hhId || !clean) return;
         try {
-          const hhId = await ensureActiveSpaceForInvite();
-          await enterSpace(hhId);
-        } catch (err) {
-          setLobbyMessage('error', err?.message || 'Impossible d’ouvrir la liste.');
+          await sb
+            .from('household_members')
+            .update({ display_name: clean, email: currentUser.email || null })
+            .eq('household_id', hhId)
+            .eq('user_id', currentUser.id);
+        } catch (_) {
+          // Colonne display_name optionnelle côté Supabase : on ne bloque pas l'entrée
         }
+      }
+
+      function openPseudoModal({ invId = null, startSolo = false } = {}) {
+        pendingAcceptInvId = invId;
+        pendingStartSolo = startSolo;
+        const saved = localStorage.getItem('simplyhome_pseudo') || (currentUser?.email ? currentUser.email.split('@')[0] : '');
+        $('pseudoInput').value = saved;
+        $('pseudoModal').classList.remove('hidden');
+        setTimeout(() => $('pseudoInput').focus(), 50);
+      }
+
+      $('pseudoForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const pseudo = $('pseudoInput').value.trim();
+        if (!pseudo) return;
+        localStorage.setItem('simplyhome_pseudo', pseudo);
+        $('pseudoModal').classList.add('hidden');
+        setLobbyMessage(null, '');
+
+        try {
+          if (pendingAcceptInvId) {
+            const invId = pendingAcceptInvId;
+            pendingAcceptInvId = null;
+            const { data: hhId, error } = await sb.rpc('accept_household_invitation', {
+              inv_id: invId
+            });
+            if (error) throw error;
+            await saveMyPseudoToRoom(hhId, pseudo);
+            await enterSpace(hhId);
+          } else if (pendingStartSolo) {
+            pendingStartSolo = false;
+            const hhId = await ensureActiveSpaceForInvite();
+            await saveMyPseudoToRoom(hhId, pseudo);
+            await enterSpace(hhId);
+          }
+        } catch (err) {
+          setLobbyMessage('error', err?.message || 'Impossible de rejoindre la salle.');
+        }
+      });
+
+      $('btnStartSolo').addEventListener('click', () => {
+        openPseudoModal({ startSolo: true });
       });
 
       function setInviteModalMessage(type, msg) {
@@ -1919,16 +2026,7 @@
       $('lobbyGate').addEventListener('click', async (e) => {
         const acceptBtn = e.target.closest('[data-accept-inv]');
         if (acceptBtn) {
-          setLobbyMessage(null, '');
-          try {
-            const { data: hhId, error } = await sb.rpc('accept_household_invitation', {
-              inv_id: acceptBtn.dataset.acceptInv
-            });
-            if (error) throw error;
-            await enterSpace(hhId);
-          } catch (err) {
-            setLobbyMessage('error', err?.message || 'Impossible d’accepter l’invitation.');
-          }
+          openPseudoModal({ invId: acceptBtn.dataset.acceptInv });
           return;
         }
         const declineBtn = e.target.closest('[data-decline-inv]');
@@ -1974,10 +2072,7 @@
           if (existing && existing.length > 0) {
             supaSessionId = existing[0].id;
             state.mode = existing[0].mode || 'shopping';
-            if (existing[0].store_name) {
-              state.store = existing[0].store_name;
-              state.caddieStore = existing[0].store_name;
-            }
+            // state.store et state.caddieStore restent locaux à chaque utilisateur
             if (typeof existing[0].alert_seq === 'number') {
               state.alertSeq = Math.max(0, existing[0].alert_seq);
             }
@@ -2300,11 +2395,7 @@
           state.mode = data.mode;
           changed = true;
         }
-        if (data.store_name && data.store_name !== state.store) {
-          state.store = data.store_name;
-          state.caddieStore = data.store_name;
-          changed = true;
-        }
+        // store_name volontairement non synchronisé : chaque utilisateur garde son enseigne
         if (typeof data.alert_seq === 'number' && data.alert_seq > state.alertSeq) {
           state.alertSeq = data.alert_seq;
           changed = true;
@@ -2393,10 +2484,7 @@
             const row = payload.new || {};
             if (row.id && row.id !== supaSessionId) return;
             if (row.mode) state.mode = row.mode;
-            if (row.store_name && row.store_name !== state.store) {
-              state.store = row.store_name;
-              state.caddieStore = row.store_name;
-            }
+            // store_name volontairement non synchronisé : chaque utilisateur garde son enseigne
             if (typeof row.alert_seq === 'number' && row.alert_seq > state.alertSeq) {
               state.alertSeq = row.alert_seq;
             }
@@ -2940,9 +3028,37 @@
         $('compModeList').classList.toggle('active', compMode === 'list');
         $('compModeProduct').classList.toggle('active', compMode === 'product');
         $('compProductSearchCard').classList.toggle('hidden', compMode !== 'product');
+        $('compListSelectCard').classList.toggle('hidden', compMode !== 'list');
 
         if ($('compStoreLeft').value !== compStoreLeft) $('compStoreLeft').value = compStoreLeft;
         if ($('compStoreRight').value !== compStoreRight) $('compStoreRight').value = compStoreRight;
+
+        // Remplir le sélecteur de listes (liste en cours + toutes les courses validées)
+        const selEl = $('compListSelect');
+        const purchases = Array.isArray(state.purchases) ? state.purchases : [];
+        const options = [];
+        options.push({
+          value: 'current',
+          label: `Liste en cours (${state.items.length} article${state.items.length > 1 ? 's' : ''})`
+        });
+        purchases.forEach((p, idx) => {
+          const count = Array.isArray(p.items) ? p.items.length : 0;
+          const totalTxt = typeof p.total === 'number' ? fmtEur(p.total) : '—';
+          options.push({
+            value: 'pur:' + String(p.id || idx),
+            label: `${p.date || ''} · ${p.store || 'Course'} (${count} art. · ${totalTxt})`
+          });
+        });
+
+        const validValues = new Set(options.map((o) => o.value));
+        if (!validValues.has(compSelectedList)) {
+          if (state.items.length > 0) compSelectedList = 'current';
+          else if (purchases.length > 0) compSelectedList = 'pur:' + String(purchases[0].id || 0);
+          else compSelectedList = 'current';
+        }
+        selEl.innerHTML = options.map((o) =>
+          `<option value="${esc(o.value)}" ${o.value === compSelectedList ? 'selected' : ''}>${esc(o.label)}</option>`
+        ).join('');
 
         const leftStore = compStoreLeft;
         const rightStore = compStoreRight;
@@ -2950,20 +3066,20 @@
         let labels = [];
         if (compMode === 'list') {
           const seen = new Set();
-          // 1. Articles de la liste/caddie en cours
-          state.items.forEach((it) => {
-            const lbl = displayName(it);
-            const key = lbl.toLowerCase();
-            if (!seen.has(key)) {
-              seen.add(key);
-              labels.push(lbl);
-            }
-          });
-          // 2. Si la liste en cours est vide (course déjà validée), on reprend la dernière course validée
-          if (!labels.length) {
-            const lastPur = state.lastPurchaseSummary || (Array.isArray(state.purchases) && state.purchases[0]) || null;
-            if (lastPur && Array.isArray(lastPur.items)) {
-              lastPur.items.forEach((it) => {
+          if (compSelectedList === 'current') {
+            state.items.forEach((it) => {
+              const lbl = displayName(it);
+              const key = lbl.toLowerCase();
+              if (!seen.has(key)) {
+                seen.add(key);
+                labels.push(lbl);
+              }
+            });
+          } else if (compSelectedList.startsWith('pur:')) {
+            const targetId = compSelectedList.slice(4);
+            const pur = purchases.find((p, idx) => String(p.id || idx) === targetId) || null;
+            if (pur && Array.isArray(pur.items)) {
+              pur.items.forEach((it) => {
                 const lbl = it.name || '';
                 const key = lbl.toLowerCase();
                 if (lbl && !seen.has(key)) {
@@ -2972,17 +3088,6 @@
                 }
               });
             }
-          }
-          // 3. Dernier repli : les produits enregistrés dans les observations de prix
-          if (!labels.length && Array.isArray(state.observations)) {
-            state.observations.forEach((o) => {
-              const lbl = o.label || '';
-              const key = lbl.toLowerCase();
-              if (lbl && !seen.has(key)) {
-                seen.add(key);
-                labels.push(lbl);
-              }
-            });
           }
           if (!labels.length) {
             $('compListLeft').innerHTML = '<div class="empty-box" style="padding:12px;font-size:12px;">Aucun article à comparer pour le moment.</div>';
@@ -3040,7 +3145,6 @@
       $('storeSelect').addEventListener('change', (e) => {
         state.store = e.target.value;
         state.caddieStore = e.target.value;
-        supaUpdateSession({ store_name: state.store });
         saveState();
         render();
       });
@@ -4023,6 +4127,10 @@
         btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));
       });
 
+      $('compListSelect').addEventListener('change', (e) => {
+        compSelectedList = e.target.value;
+        renderComparatorView();
+      });
       $('compModeList').addEventListener('click', () => {
         compMode = 'list';
         renderComparatorView();
