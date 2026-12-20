@@ -2103,8 +2103,20 @@
 
       async function supaPullPurchases() {
         if (!sb || !currentUser?.id) return;
-        let purchaseRows = [];
-        let usedParticipantsTable = false;
+        const rowsById = new Map();
+
+        try {
+          if (activeHouseholdId) {
+            const { data: hhRows, error: hhErr } = await sb
+              .from('purchase_history')
+              .select('*')
+              .eq('household_id', activeHouseholdId)
+              .order('created_at', { ascending: false });
+            if (!hhErr && Array.isArray(hhRows)) {
+              hhRows.forEach((r) => { if (r?.id) rowsById.set(r.id, r); });
+            }
+          }
+        } catch (_) {}
 
         try {
           const { data: partRows, error: partErr } = await sb
@@ -2113,31 +2125,22 @@
             .eq('user_id', currentUser.id);
 
           if (!partErr && Array.isArray(partRows)) {
-            usedParticipantsTable = true;
             const purchaseIds = Array.from(new Set(partRows.map((r) => r.purchase_id).filter(Boolean)));
-            if (purchaseIds.length > 0) {
+            const missingIds = purchaseIds.filter((id) => !rowsById.has(id));
+            if (missingIds.length > 0) {
               const { data: rows, error: pErr } = await sb
                 .from('purchase_history')
                 .select('*')
-                .in('id', purchaseIds)
+                .in('id', missingIds)
                 .order('created_at', { ascending: false });
               if (!pErr && Array.isArray(rows)) {
-                purchaseRows = rows;
+                rows.forEach((r) => { if (r?.id) rowsById.set(r.id, r); });
               }
             }
           }
         } catch (_) {}
 
-        if (!usedParticipantsTable) {
-          if (!activeHouseholdId) return;
-          const { data, error } = await sb
-            .from('purchase_history')
-            .select('*')
-            .eq('household_id', activeHouseholdId)
-            .order('created_at', { ascending: false });
-          if (error || !Array.isArray(data)) return;
-          purchaseRows = data;
-        }
+        const purchaseRows = Array.from(rowsById.values());
 
         const remotePurchases = purchaseRows.map((row) => {
           const dt = row.created_at ? new Date(row.created_at) : null;
@@ -2299,6 +2302,7 @@
         }
         if (data.store_name && data.store_name !== state.store) {
           state.store = data.store_name;
+          state.caddieStore = data.store_name;
           changed = true;
         }
         if (typeof data.alert_seq === 'number' && data.alert_seq > state.alertSeq) {
@@ -2389,7 +2393,10 @@
             const row = payload.new || {};
             if (row.id && row.id !== supaSessionId) return;
             if (row.mode) state.mode = row.mode;
-            if (row.store_name) state.store = row.store_name;
+            if (row.store_name && row.store_name !== state.store) {
+              state.store = row.store_name;
+              state.caddieStore = row.store_name;
+            }
             if (typeof row.alert_seq === 'number' && row.alert_seq > state.alertSeq) {
               state.alertSeq = row.alert_seq;
             }
@@ -2404,7 +2411,7 @@
             }
             if (row.mode === 'shopping' && row.receipt_modal_open === false) {
               state.secondaryView = 'purchases';
-              supaPullPurchases();
+              supaPullPurchases().then(() => render());
             }
             saveState();
             render();
@@ -3909,6 +3916,10 @@
                   .upsert(partPayload, { onConflict: 'purchase_id,user_id' });
                 if (partErr) {
                   console.warn('purchase_participants insert error:', partErr);
+                  // Fallback: au moins inscrire l'utilisateur courant
+                  await sb
+                    .from('purchase_participants')
+                    .upsert([{ purchase_id: insertedPurchase.id, user_id: currentUser.id }], { onConflict: 'purchase_id,user_id' });
                 }
               }
             }
