@@ -3127,6 +3127,9 @@
         };
       }
 
+      const byAlpha = (a, b) =>
+        String(a?.label || a?.name || '').localeCompare(String(b?.label || b?.name || ''), 'fr', { sensitivity: 'base' });
+
       function renderComparatorView() {
         $('compModeList').classList.toggle('active', compMode === 'list');
         $('compModeProduct').classList.toggle('active', compMode === 'product');
@@ -3208,7 +3211,28 @@
             $('compTotalRight').textContent = '—';
             return;
           }
-          labels = [q];
+          const qNorm = normalizeMatchText(q);
+          const matches = new Map();
+          state.observations.forEach((o) => {
+            const lbl = String(o.label || '').trim();
+            if (!lbl) return;
+            const n = normalizeMatchText(lbl);
+            if (n.startsWith(qNorm) || n.split(' ').some((w) => w.startsWith(qNorm))) {
+              const key = n;
+              if (!matches.has(key)) matches.set(key, lbl);
+            }
+          });
+          state.catalog.forEach((c) => {
+            const lbl = String(c.name || '').trim();
+            if (!lbl) return;
+            const n = normalizeMatchText(lbl);
+            if (n.startsWith(qNorm) || n.split(' ').some((w) => w.startsWith(qNorm))) {
+              const key = n;
+              if (!matches.has(key)) matches.set(key, lbl);
+            }
+          });
+          labels = Array.from(matches.values()).sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+          if (!labels.length) labels = [q];
         }
 
         const leftEntries = [];
@@ -4400,9 +4424,14 @@
         }
 
         box.classList.remove('hidden');
-        const filterText = compQuery.trim().toLowerCase();
+        const filterText = normalizeMatchText(compQuery);
         const rows = state.observations
-          .filter((o) => !filterText || String(o.label || '').toLowerCase().includes(filterText))
+          .filter((o) => {
+            if (!filterText) return true;
+            const lbl = normalizeMatchText(o.label);
+            return lbl.startsWith(filterText) || lbl.split(' ').some((w) => w.startsWith(filterText));
+          })
+          .sort(byAlpha)
           .slice(0, 20);
 
         if (!rows.length) {
