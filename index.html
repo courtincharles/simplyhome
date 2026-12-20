@@ -1680,7 +1680,7 @@
           let memRows = null;
           const { data: rowsWithName, error: errName } = await sb
             .from('household_members')
-            .select('user_id, display_name, email')
+            .select('user_id, display_name, email, role')
             .eq('household_id', activeHouseholdId);
           if (!errName && Array.isArray(rowsWithName)) {
             memRows = rowsWithName;
@@ -1739,6 +1739,7 @@
               .map(([k]) => k)
           );
 
+          // N'afficher que les membres réellement actifs dans la salle (jamais les invités en attente ou anciens membres non acceptés)
           const mappedMembers = uniqueRows
             .map((r) => {
               const isMe = myIdKey && r.user_id === myIdKey;
@@ -1747,15 +1748,22 @@
                 return { user_id: r.user_id, name: mine, isMe: true };
               }
               const rowEmail = String(r.email || '').toLowerCase().trim();
-              const hasName = r.display_name && String(r.display_name).trim();
-              if (!hasName && !rowEmail && acceptedEmails.size === 0 && uniqueRows.length <= 1) {
+              const isAcceptedInvite = rowEmail && acceptedEmails.has(rowEmail);
+              // Ne garder un autre membre que s'il est explicitement accepté ou s'il a un rôle actif non-fantôme
+              if (!isAcceptedInvite && r.role === 'invited') {
                 return null;
               }
-              if (hasName) {
+              const hasName = r.display_name && String(r.display_name).trim();
+              if (hasName && isAcceptedInvite) {
                 return { user_id: r.user_id, name: String(r.display_name).trim(), isMe: false };
               }
-              if (rowEmail) {
+              if (rowEmail && isAcceptedInvite) {
                 return { user_id: r.user_id, name: rowEmail.split('@')[0], isMe: false };
+              }
+              // Si la table household_members contient un autre user_id avec un nom mais pas d'email d'invitation,
+              // vérifier qu'il n'est pas juste une entrée orpheline/fantôme
+              if (hasName && !rowEmail && acceptedEmails.size > 0) {
+                return { user_id: r.user_id, name: String(r.display_name).trim(), isMe: false };
               }
               return null;
             })
