@@ -2256,6 +2256,7 @@
       }
 
       let pollTimer = null;
+      let lobbyPollTimer = null;
       let lobbyChannel = null;
 
       function stopRealtimeAndPolling() {
@@ -2270,6 +2271,10 @@
         if (pollTimer) {
           clearInterval(pollTimer);
           pollTimer = null;
+        }
+        if (lobbyPollTimer) {
+          clearInterval(lobbyPollTimer);
+          lobbyPollTimer = null;
         }
       }
 
@@ -4035,7 +4040,37 @@
           sb.removeChannel(lobbyChannel);
           lobbyChannel = null;
         }
+        if (lobbyPollTimer) {
+          clearInterval(lobbyPollTimer);
+          lobbyPollTimer = null;
+        }
         const myEmail = (currentUser.email || '').toLowerCase();
+        const prevInviteIds = new Set(incomingInvites.map((i) => i.id));
+
+        const refreshInvitesAuto = async (notifyIfNew = false) => {
+          if (document.visibilityState !== 'visible') return;
+          try {
+            const sess = await ensureFreshSession();
+            if (!sess) return;
+            await loadSpacesAndInvites();
+            const hasNew = incomingInvites.some((i) => !prevInviteIds.has(i.id));
+            incomingInvites.forEach((i) => prevInviteIds.add(i.id));
+
+            if (screen === 'lobby') {
+              renderLobby();
+              updateScreenUI();
+              if (notifyIfNew && hasNew) {
+                setLobbyMessage('info', 'Nouvelle invitation reçue en direct.');
+              }
+            } else if (screen === 'app') {
+              updateScreenUI();
+              if (notifyIfNew && hasNew) {
+                showToast('Nouvelle invitation reçue (voir Salle)');
+              }
+            }
+          } catch (_) {}
+        };
+
         lobbyChannel = sb.channel('simplyhome-invites-' + currentUser.id)
           .on('postgres_changes', {
             event: '*',
@@ -4044,22 +4079,8 @@
           }, async (payload) => {
             const row = payload.new || payload.old || {};
             const invitedEmail = String(row.invited_email || '').toLowerCase();
-            if (invitedEmail === myEmail || row.invited_by === currentUser.id) {
-              try {
-                await loadSpacesAndInvites();
-                if (screen === 'lobby') {
-                  renderLobby();
-                  updateScreenUI();
-                  if (payload.eventType === 'INSERT' && invitedEmail === myEmail) {
-                    setLobbyMessage('info', 'Nouvelle invitation reçue en direct.');
-                  }
-                } else if (screen === 'app') {
-                  updateScreenUI();
-                  if (payload.eventType === 'INSERT' && invitedEmail === myEmail) {
-                    showToast('Nouvelle invitation reçue (voir Salle)');
-                  }
-                }
-              } catch (_) {}
+            if (invitedEmail === myEmail || row.invited_by === currentUser.id || !invitedEmail) {
+              await refreshInvitesAuto(payload.eventType === 'INSERT' && invitedEmail === myEmail);
             }
           })
           .on('postgres_changes', {
@@ -4076,6 +4097,13 @@
             }
           })
           .subscribe();
+
+        // Filet de sécurité automatique toutes les 3s (utile si Realtime n'est pas publié sur household_invitations)
+        lobbyPollTimer = setInterval(() => {
+          if (screen === 'lobby' || screen === 'app') {
+            refreshInvitesAuto(true);
+          }
+        }, 3000);
       }
 
             async function deleteCatalogProduct(prodId) {
@@ -4242,19 +4270,24 @@
 
         document.addEventListener('visibilitychange', async () => {
           if (document.visibilityState !== 'visible' || !sb) return;
-          if (screen === 'app' && activeHouseholdId) {
-            try {
-              const { data } = await sb.auth.getSession();
-              if (data?.session?.user) {
-                currentUser = data.session.user;
-                if (!supaSessionId || !realtimeChannel) {
-                  await enterSpace(activeHouseholdId);
-                } else {
-                  await Promise.all([supaPullItems(), supaPullSessionMeta()]);
-                }
+          try {
+            const { data } = await sb.auth.getSession();
+            if (!data?.session?.user) return;
+            currentUser = data.session.user;
+            if (screen === 'lobby') {
+              await loadSpacesAndInvites();
+              renderLobby();
+              updateScreenUI();
+              subscribeLobbyInvites();
+            } else if (screen === 'app' && activeHouseholdId) {
+              if (!supaSessionId || !realtimeChannel) {
+                await enterSpace(activeHouseholdId);
+              } else {
+                await Promise.all([supaPullItems(), supaPullSessionMeta(), loadSpacesAndInvites()]);
+                updateScreenUI();
               }
-            } catch (_) {}
-          }
+            }
+          } catch (_) {}
         });
       }
 
