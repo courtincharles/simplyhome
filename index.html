@@ -879,6 +879,19 @@
       background: var(--primary-soft);
     }
 
+    .comp-row-card.is-expensive {
+      border-color: #fca5a5;
+      background: var(--danger-soft);
+    }
+
+    .comp-row-card.is-expensive .comp-row-price {
+      color: var(--danger);
+    }
+
+    .comp-col-total.is-expensive {
+      color: var(--danger);
+    }
+
     .comp-row-card.is-missing {
       opacity: 0.65;
       border-style: dashed;
@@ -3122,7 +3135,7 @@
         return null;
       }
 
-      function renderComparatorColumn(entries, isLeft) {
+      function renderComparatorColumn(entries, isLeft, isTotalExpensive = false) {
         let total = 0;
         let hasAnyPrice = false;
         const html = entries.map((e) => {
@@ -3139,9 +3152,9 @@
             total += e.match.price;
             hasAnyPrice = true;
           }
-          const cheapestCls = e.isCheapest ? 'is-cheapest' : '';
+          const stateCls = e.isExpensive ? 'is-expensive' : (e.isCheapest ? 'is-cheapest' : '');
           return `
-            <div class="comp-row-card ${cheapestCls}">
+            <div class="comp-row-card ${stateCls}">
               <div class="comp-row-title">${esc(e.match.name)}</div>
               <div class="comp-row-price">${hasPrice ? fmtEur(e.match.price) : 'Prix non renseigné'}</div>
               <div class="comp-row-meta">${e.match.date ? `MAJ ${esc(e.match.date)}` : esc(e.store)}</div>
@@ -3151,7 +3164,9 @@
 
         return {
           html: html || '<div class="empty-box" style="padding:12px;font-size:12px;">Aucun produit</div>',
-          totalText: hasAnyPrice ? fmtEur(total) : '—'
+          totalText: hasAnyPrice ? fmtEur(total) : '—',
+          totalValue: hasAnyPrice ? total : null,
+          isTotalExpensive
         };
       }
 
@@ -3228,6 +3243,8 @@
             $('compListRight').innerHTML = '<div class="empty-box" style="padding:12px;font-size:12px;">Aucun article à comparer pour le moment.</div>';
             $('compTotalLeft').textContent = '—';
             $('compTotalRight').textContent = '—';
+            $('compTotalLeft').parentElement.classList.remove('is-expensive');
+            $('compTotalRight').parentElement.classList.remove('is-expensive');
             return;
           }
         } else {
@@ -3237,6 +3254,8 @@
             $('compListRight').innerHTML = '<div class="empty-box" style="padding:12px;font-size:12px;">Saisis un produit ci-dessus.</div>';
             $('compTotalLeft').textContent = '—';
             $('compTotalRight').textContent = '—';
+            $('compTotalLeft').parentElement.classList.remove('is-expensive');
+            $('compTotalRight').parentElement.classList.remove('is-expensive');
             return;
           }
           const qNorm = normalizeMatchText(q);
@@ -3275,26 +3294,38 @@
 
           let leftCheap = false;
           let rightCheap = false;
+          let leftExpensive = false;
+          let rightExpensive = false;
           if (pLeft !== null && pRight !== null) {
-            if (pLeft < pRight) leftCheap = true;
-            else if (pRight < pLeft) rightCheap = true;
+            if (pLeft < pRight) {
+              leftCheap = true;
+              rightExpensive = true;
+            } else if (pRight < pLeft) {
+              rightCheap = true;
+              leftExpensive = true;
+            }
           } else if (pLeft !== null && pRight === null) {
             leftCheap = true;
           } else if (pRight !== null && pLeft === null) {
             rightCheap = true;
           }
 
-          leftEntries.push({ queryLabel: lbl, store: leftStore, match: mLeft, isCheapest: leftCheap });
-          rightEntries.push({ queryLabel: lbl, store: rightStore, match: mRight, isCheapest: rightCheap });
+          leftEntries.push({ queryLabel: lbl, store: leftStore, match: mLeft, isCheapest: leftCheap, isExpensive: leftExpensive });
+          rightEntries.push({ queryLabel: lbl, store: rightStore, match: mRight, isCheapest: rightCheap, isExpensive: rightExpensive });
         });
 
         const leftRendered = renderComparatorColumn(leftEntries, true);
         const rightRendered = renderComparatorColumn(rightEntries, false);
 
+        const leftTotalExp = leftRendered.totalValue !== null && rightRendered.totalValue !== null && leftRendered.totalValue > rightRendered.totalValue;
+        const rightTotalExp = leftRendered.totalValue !== null && rightRendered.totalValue !== null && rightRendered.totalValue > leftRendered.totalValue;
+
         $('compListLeft').innerHTML = leftRendered.html;
         $('compListRight').innerHTML = rightRendered.html;
         $('compTotalLeft').textContent = leftRendered.totalText;
         $('compTotalRight').textContent = rightRendered.totalText;
+        $('compTotalLeft').parentElement.classList.toggle('is-expensive', leftTotalExp);
+        $('compTotalRight').parentElement.classList.toggle('is-expensive', rightTotalExp);
         renderAdminComparatorModeration();
       }
 
