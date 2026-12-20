@@ -1747,16 +1747,66 @@
 
       }
 
+      function isJwtExpiredError(err) {
+        const msg = String(err?.message || err?.error_description || '').toLowerCase();
+        return msg.includes('jwt expired') || msg.includes('invalid jwt') || msg.includes('token is expired');
+      }
+
+      async function ensureFreshSession() {
+        if (!sb) return null;
+        try {
+          const { data: sessData } = await sb.auth.getSession();
+          const session = sessData?.session || null;
+          if (!session) return null;
+          const nowSec = Math.floor(Date.now() / 1000);
+          if (!session.expires_at || session.expires_at - nowSec < 90) {
+            const { data: refData, error: refErr } = await sb.auth.refreshSession();
+            if (!refErr && refData?.session) {
+              currentUser = refData.session.user;
+              return refData.session;
+            }
+          }
+          currentUser = session.user;
+          return session;
+        } catch (_) {
+          return null;
+        }
+      }
+
       async function enterLobby() {
         screen = 'lobby';
         setLobbyMessage(null, '');
         updateScreenUI();
         try {
+          const sess = await ensureFreshSession();
+          if (!sess) {
+            screen = 'auth';
+            setAuthMessage('error', 'Session expirée : reconnecte-toi.');
+            updateScreenUI();
+            return;
+          }
           await loadSpacesAndInvites();
           renderLobby();
           updateScreenUI();
           subscribeLobbyInvites();
         } catch (err) {
+          if (isJwtExpiredError(err)) {
+            const { data: refData, error: refErr } = await sb.auth.refreshSession();
+            if (!refErr && refData?.session) {
+              currentUser = refData.session.user;
+              try {
+                await loadSpacesAndInvites();
+                renderLobby();
+                updateScreenUI();
+                subscribeLobbyInvites();
+                return;
+              } catch (_) {}
+            }
+            screen = 'auth';
+            setAuthMessage('error', 'Session expirée (JWT expired) : reconnecte-toi.');
+            updateScreenUI();
+            return;
+          }
           setLobbyMessage('error', err?.message || 'Erreur lors du chargement de la salle d’attente.');
         }
       }
@@ -2084,19 +2134,26 @@
       async function supaUpdateItem(item) {
         if (!sb || !supaReady || !supaSessionId || state.offline) return;
         if (String(item.id).startsWith('id_')) return;
+        const payload = {
+          label: displayName(item),
+          base_label: item.baseLabel,
+          in_cart: Boolean(item.inCart),
+          is_new: Boolean(item.isNew),
+          added_in_checkout: Boolean(item.urgentInQueue),
+          estimated_price: typeof item.manualPrice === 'number' ? item.manualPrice : null,
+          price_source: item.priceSource || 'none'
+        };
         try {
-          const { error } = await sb.from('session_items').update({
-            label: displayName(item),
-            base_label: item.baseLabel,
-            in_cart: Boolean(item.inCart),
-            is_new: Boolean(item.isNew),
-            added_in_checkout: Boolean(item.urgentInQueue),
-            estimated_price: typeof item.manualPrice === 'number' ? item.manualPrice : null,
-            price_source: item.priceSource || 'none'
-          }).eq('id', item.id);
+          let { error } = await sb.from('session_items').update(payload).eq('id', item.id);
+          if (error && isJwtExpiredError(error)) {
+            const refreshed = await ensureFreshSession();
+            if (refreshed) {
+              ({ error } = await sb.from('session_items').update(payload).eq('id', item.id));
+            }
+          }
           if (error) {
             console.warn('supaUpdateItem error:', error);
-            showToast('Erreur sync renommage : ' + (error.message || 'RLS / droits'));
+            showToast('Erreur sync : ' + (error.message || 'RLS / droits'));
           }
         } catch (err) {
           console.warn('supaUpdateItem error:', err);
@@ -2190,6 +2247,17 @@
           .on('postgres_changes', {
             event: '*',
             schema: 'public',
+            table: 'price_observations'
+          }, (payload) => {
+            if (state.offline) return;
+            const row = payload.new || payload.old || {};
+            if (!row.household_id || row.household_id === activeHouseholdId) {
+              supaPullObservations().then(() => render());
+            }
+          })
+          .on('postgres_changes', {
+            event: '*',
+            schema: 'public',
             table: 'shopping_sessions'
           }, (payload) => {
             if (state.offline) return;
@@ -2224,10 +2292,14 @@
         // Filet de sécurité si Realtime n'est pas activé sur la publication Supabase
         pollTimer = setInterval(() => {
           if (!state.offline && supaReady && supaSessionId && document.visibilityState === 'visible') {
-            supaPullItems();
-            supaPullSessionMeta();
-            loadSpacesAndInvites().then(() => {
-              if ($('membersCountBadge')) $('membersCountBadge').textContent = String(membersCount);
+            ensureFreshSession().then((sess) => {
+              if (!sess) return;
+              supaPullItems();
+              supaPullObservations();
+              supaPullSessionMeta();
+              loadSpacesAndInvites().then(() => {
+                if ($('membersCountBadge')) $('membersCountBadge').textContent = String(membersCount);
+              }).catch(() => {});
             }).catch(() => {});
           }
         }, 3000);
