@@ -1161,11 +1161,21 @@
             </div>
             <button type="button" class="btn" data-view="back">← Retour</button>
           </div>
-          <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 12px;">
-            <label for="purchaseDateFilter" style="font-size:12px;font-weight:700;color:var(--muted);">Filtrer par date :</label>
-            <div style="display:flex;align-items:center;gap:6px;flex:1;justify-content:flex-end;">
-              <input id="purchaseDateFilter" type="date" class="input" style="max-width:170px;padding:6px 10px;font-size:12px;" />
-              <button type="button" id="btnClearPurchaseDate" class="btn" style="padding:6px 10px;font-size:12px;">Toutes</button>
+          <div class="card" style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span style="font-size:12px;font-weight:700;color:var(--muted);">Filtrer les achats :</span>
+              <button type="button" id="btnClearPurchaseDate" class="btn" style="padding:4px 10px;font-size:11px;">Toutes</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+              <select id="purchaseFilterDay" class="select" style="padding:6px 8px;font-size:12px;font-weight:700;" aria-label="Filtrer par jour">
+                <option value="">Jour (tous)</option>
+              </select>
+              <select id="purchaseFilterMonth" class="select" style="padding:6px 8px;font-size:12px;font-weight:700;" aria-label="Filtrer par mois">
+                <option value="">Mois (tous)</option>
+              </select>
+              <select id="purchaseFilterYear" class="select" style="padding:6px 8px;font-size:12px;font-weight:700;" aria-label="Filtrer par année">
+                <option value="">Année (toutes)</option>
+              </select>
             </div>
           </div>
           <div id="lastPurchaseBanner" class="card hidden" style="background:var(--primary-soft);border-color:#a7f3d0;display:flex;flex-direction:column;gap:8px;"></div>
@@ -1521,7 +1531,9 @@
       let compStoreRight = (state.store === 'Carrefour') ? 'Intermarché' : 'Carrefour';
       let compQuery = '';
       let compSelectedList = 'current';
-      let purchaseDateFilter = '';
+      let purchaseFilterDay = '';
+      let purchaseFilterMonth = '';
+      let purchaseFilterYear = '';
 
       function loadState() {
         try {
@@ -4339,20 +4351,66 @@
 
       function renderPurchasesView() {
         const allList = Array.isArray(state.purchases) ? state.purchases : [];
-        const dateFilterEl = $('purchaseDateFilter');
-        if (dateFilterEl && dateFilterEl.value !== purchaseDateFilter) {
-          dateFilterEl.value = purchaseDateFilter;
+        const monthNames = [
+          'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
+          'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'
+        ];
+
+        const dayEl = $('purchaseFilterDay');
+        const monthEl = $('purchaseFilterMonth');
+        const yearEl = $('purchaseFilterYear');
+
+        if (dayEl && dayEl.options.length <= 1) {
+          let dHtml = '<option value="">Jour (tous)</option>';
+          for (let d = 1; d <= 31; d++) {
+            const v = String(d).padStart(2, '0');
+            dHtml += `<option value="${v}">${v}</option>`;
+          }
+          dayEl.innerHTML = dHtml;
+        }
+        if (monthEl && monthEl.options.length <= 1) {
+          let mHtml = '<option value="">Mois (tous)</option>';
+          monthNames.forEach((name, idx) => {
+            const v = String(idx + 1).padStart(2, '0');
+            mHtml += `<option value="${v}">${name}</option>`;
+          });
+          monthEl.innerHTML = mHtml;
+        }
+        if (yearEl) {
+          const yearsSet = new Set([String(new Date().getFullYear())]);
+          allList.forEach((p) => {
+            const fr = formatDateFr(p.createdAt || p.date);
+            const parts = fr.split('/');
+            if (parts.length === 3 && /^\d{4}$/.test(parts[2])) yearsSet.add(parts[2]);
+          });
+          if (purchaseFilterYear) yearsSet.add(purchaseFilterYear);
+          const sortedYears = Array.from(yearsSet).sort((a, b) => Number(b) - Number(a));
+          yearEl.innerHTML = '<option value="">Année (toutes)</option>' +
+            sortedYears.map((y) => `<option value="${y}">${y}</option>`).join('');
         }
 
-        let targetFrDate = '';
-        if (purchaseDateFilter && /^\d{4}-\d{2}-\d{2}$/.test(purchaseDateFilter)) {
-          const [y, m, d] = purchaseDateFilter.split('-');
-          targetFrDate = `${d}/${m}/${y}`;
-        }
+        if (dayEl) dayEl.value = purchaseFilterDay;
+        if (monthEl) monthEl.value = purchaseFilterMonth;
+        if (yearEl) yearEl.value = purchaseFilterYear;
 
-        const list = targetFrDate
-          ? allList.filter((p) => formatDateFr(p.createdAt || p.date) === targetFrDate)
+        const hasFilter = Boolean(purchaseFilterDay || purchaseFilterMonth || purchaseFilterYear);
+        const list = hasFilter
+          ? allList.filter((p) => {
+              const parts = formatDateFr(p.createdAt || p.date).split('/');
+              if (parts.length !== 3) return false;
+              const [dd, mm, yyyy] = parts;
+              if (purchaseFilterDay && dd !== purchaseFilterDay) return false;
+              if (purchaseFilterMonth && mm !== purchaseFilterMonth) return false;
+              if (purchaseFilterYear && yyyy !== purchaseFilterYear) return false;
+              return true;
+            })
           : allList;
+
+        const filterParts = [];
+        if (purchaseFilterDay) filterParts.push(`jour ${purchaseFilterDay}`);
+        if (purchaseFilterMonth) filterParts.push(monthNames[Number(purchaseFilterMonth) - 1] || purchaseFilterMonth);
+        if (purchaseFilterYear) filterParts.push(purchaseFilterYear);
+        const targetFrDate = filterParts.join(' · ');
 
         const last = list[0] || null;
         const banner = $('lastPurchaseBanner');
@@ -4551,13 +4609,22 @@
         if (el) el.classList.toggle('hidden');
       });
 
-      $('purchaseDateFilter').addEventListener('change', (e) => {
-        purchaseDateFilter = e.target.value || '';
+      $('purchaseFilterDay').addEventListener('change', (e) => {
+        purchaseFilterDay = e.target.value || '';
+        renderPurchasesView();
+      });
+      $('purchaseFilterMonth').addEventListener('change', (e) => {
+        purchaseFilterMonth = e.target.value || '';
+        renderPurchasesView();
+      });
+      $('purchaseFilterYear').addEventListener('change', (e) => {
+        purchaseFilterYear = e.target.value || '';
         renderPurchasesView();
       });
       $('btnClearPurchaseDate').addEventListener('click', () => {
-        purchaseDateFilter = '';
-        $('purchaseDateFilter').value = '';
+        purchaseFilterDay = '';
+        purchaseFilterMonth = '';
+        purchaseFilterYear = '';
         renderPurchasesView();
       });
 
