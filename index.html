@@ -1025,15 +1025,7 @@
             <span id="roomMembersList" style="font-size:11px;font-weight:700;color:var(--text);"></span>
             <span id="userEmailLabel" style="font-weight:600;display:none;"></span>
             <select id="storeSelect" class="store-select" aria-label="Choisir le magasin">
-              <option value="Leclerc">Leclerc</option>
-              <option value="Carrefour">Carrefour</option>
-              <option value="Lidl">Lidl</option>
-              <option value="Intermarché">Intermarché</option>
-              <option value="Auchan">Auchan</option>
-              <option value="Casino">Casino</option>
-              <option value="Monoprix">Monoprix</option>
-              <option value="Utile">Utile</option>
-              <option value="Autre">Autre</option>
+
             </select>
             <button type="button" id="btnGeoStores" class="btn" style="padding:4px 7px;font-size:11px;" title="Détecter les enseignes autour de vous (géolocalisation)">📍 Auto</button>
             <button type="button" id="btnOpenGoogleMaps" class="btn" style="padding:4px 7px;font-size:11px;" title="Ouvrir la recherche de supermarchés dans Google Maps">🗺️ Maps</button>
@@ -1086,15 +1078,6 @@
                 Enseigne pour la saisie / validation des prix
               </div>
               <select id="caddieStoreSelect" class="store-select" aria-label="Enseigne du caddie">
-                <option value="Leclerc">Leclerc</option>
-                <option value="Carrefour">Carrefour</option>
-                <option value="Lidl">Lidl</option>
-                <option value="Intermarché">Intermarché</option>
-                <option value="Auchan">Auchan</option>
-                <option value="Casino">Casino</option>
-                <option value="Monoprix">Monoprix</option>
-              <option value="Utile">Utile</option>
-                <option value="Autre">Autre</option>
               </select>
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -1249,15 +1232,6 @@
             <div class="comp-col">
               <div class="comp-col-header">
                 <select id="compStoreLeft" class="store-select" style="width:100%;" aria-label="Enseigne gauche">
-                  <option value="Leclerc">Leclerc</option>
-                  <option value="Carrefour">Carrefour</option>
-                  <option value="Lidl">Lidl</option>
-                  <option value="Intermarché">Intermarché</option>
-                  <option value="Auchan">Auchan</option>
-                  <option value="Casino">Casino</option>
-                  <option value="Monoprix">Monoprix</option>
-              <option value="Utile">Utile</option>
-                  <option value="Autre">Autre</option>
                 </select>
                 <div class="comp-col-total">
                   <span>Total estimé</span>
@@ -1270,15 +1244,7 @@
             <div class="comp-col">
               <div class="comp-col-header">
                 <select id="compStoreRight" class="store-select" style="width:100%;" aria-label="Enseigne droite">
-                  <option value="Leclerc">Leclerc</option>
-                  <option value="Carrefour" selected>Carrefour</option>
-                  <option value="Lidl">Lidl</option>
-                  <option value="Intermarché">Intermarché</option>
-                  <option value="Auchan">Auchan</option>
-                  <option value="Casino">Casino</option>
-                  <option value="Monoprix">Monoprix</option>
-              <option value="Utile">Utile</option>
-                  <option value="Autre">Autre</option>
+
                 </select>
                 <div class="comp-col-total">
                   <span>Total estimé</span>
@@ -1405,15 +1371,7 @@
           <div style="display:flex;flex-direction:column;gap:4px;">
             <label for="renameStoreSelect" style="font-size:12px;font-weight:700;color:var(--muted);">Enseigne associée au prix</label>
             <select id="renameStoreSelect" class="select" style="font-weight:700;">
-              <option value="Leclerc">Leclerc</option>
-              <option value="Carrefour">Carrefour</option>
-              <option value="Lidl">Lidl</option>
-              <option value="Intermarché">Intermarché</option>
-              <option value="Auchan">Auchan</option>
-              <option value="Casino">Casino</option>
-              <option value="Monoprix">Monoprix</option>
-              <option value="Utile">Utile</option>
-              <option value="Autre">Autre</option>
+
             </select>
             <span id="renameStoreHint" style="font-size:11px;color:var(--muted);"></span>
           </div>
@@ -1446,15 +1404,6 @@
             </div>
             <div class="form-row" style="align-items:center;">
               <select id="receiptStore" class="select" style="font-weight:700;">
-                <option value="Leclerc">Leclerc</option>
-                <option value="Carrefour">Carrefour</option>
-                <option value="Lidl">Lidl</option>
-                <option value="Intermarché">Intermarché</option>
-                <option value="Auchan">Auchan</option>
-                <option value="Casino">Casino</option>
-                <option value="Monoprix">Monoprix</option>
-              <option value="Utile">Utile</option>
-                <option value="Autre">Autre</option>
               </select>
             </div>
             <div id="receiptStoreHint" style="font-size:11px;color:#78350f;"></div>
@@ -2731,7 +2680,7 @@
       }
 
 
-      const DEFAULT_STORES = ['Leclerc', 'Carrefour', 'Lidl', 'Intermarché', 'Auchan', 'Casino', 'Monoprix', 'Utile', 'Autre'];
+      const DEFAULT_STORES = [];
 
       function haversineKm(lat1, lon1, lat2, lon2) {
         const toRad = (d) => (d * Math.PI) / 180;
@@ -2786,11 +2735,15 @@
               .map((g) => `<option value="${esc(g.label)}">${esc(g.label)}, ${Number(g.distanceKm).toFixed(1)} km</option>`)
               .join('');
             html += `</optgroup>`;
-            html += `<optgroup label="Autres enseignes">`;
-            html += otherStores.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
-            html += `</optgroup>`;
-          } else {
+            if (otherStores.length > 0) {
+              html += `<optgroup label="Autres enseignes">`;
+              html += otherStores.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+              html += `</optgroup>`;
+            }
+          } else if (otherStores.length > 0) {
             html = otherStores.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+          } else {
+            html = `<option value="">Aucune enseigne (utiliser 📍 Auto)</option>`;
           }
           el.innerHTML = html;
           const allValues = new Set([...geoLabels, ...otherStores]);
@@ -3642,23 +3595,50 @@
         adminDeleteStore(state.store);
       });
       function openExternalMapsSearch(provider) {
-        const fallbackQuery = encodeURIComponent('supermarché hypermarché');
-        const openWithCoords = (lat, lon) => {
-          const url = provider === 'apple'
-            ? (lat != null ? `https://maps.apple.com/?q=${fallbackQuery}&sll=${lat},${lon}` : `https://maps.apple.com/?q=${fallbackQuery}`)
-            : (lat != null ? `https://www.google.com/maps/search/${fallbackQuery}/@${lat},${lon},13z` : `https://www.google.com/maps/search/${fallbackQuery}`);
-          window.open(url, '_blank', 'noopener,noreferrer');
-        };
-        if (!navigator.geolocation) {
-          openWithCoords(null, null);
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
-          (pos) => openWithCoords(pos.coords.latitude, pos.coords.longitude),
-          () => openWithCoords(null, null),
-          { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
-        );
-      }
+  const fallbackQuery = encodeURIComponent('supermarché hypermarché');
+  const buildUrl = (lat, lon) => provider === 'apple'
+    ? (lat != null ? `https://maps.apple.com/?q=${fallbackQuery}&sll=${lat},${lon}` : `https://maps.apple.com/?q=${fallbackQuery}`)
+    : (lat != null ? `https://www.google.com/maps/search/${fallbackQuery}/@${lat},${lon},13z` : `https://www.google.com/maps/search/${fallbackQuery}`);
+
+  const popup = window.open('', '_blank', 'noopener,noreferrer');
+  const navigateTo = (url) => {
+    if (popup && !popup.closed) {
+      try {
+        popup.location.replace(url);
+        return;
+      } catch (_) {}
+    }
+    window.location.href = url;
+  };
+
+  if (!navigator.geolocation) {
+    navigateTo(buildUrl(null, null));
+    return;
+  }
+
+  let settled = false;
+  const fallbackTimer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    navigateTo(buildUrl(null, null));
+  }, 2500);
+
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(fallbackTimer);
+      navigateTo(buildUrl(pos.coords.latitude, pos.coords.longitude));
+    },
+    () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(fallbackTimer);
+      navigateTo(buildUrl(null, null));
+    },
+    { enableHighAccuracy: true, timeout: 2200, maximumAge: 60000 }
+  );
+}
 
       $('btnGeoStores').addEventListener('click', detectNearbyStores);
       $('btnOpenGoogleMaps')?.addEventListener('click', () => openExternalMapsSearch('google'));
