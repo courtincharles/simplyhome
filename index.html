@@ -1028,8 +1028,6 @@
 
             </select>
             <button type="button" id="btnGeoStores" class="btn" style="padding:4px 7px;font-size:11px;" title="Détecter les enseignes autour de vous (géolocalisation)">📍 Auto</button>
-            <button type="button" id="btnOpenGoogleMaps" class="btn" style="padding:4px 7px;font-size:11px;" title="Ouvrir la recherche de supermarchés dans Google Maps">🗺️ Maps</button>
-            <button type="button" id="btnOpenApplePlans" class="btn" style="padding:4px 7px;font-size:11px;" title="Ouvrir la recherche de supermarchés dans Plans">🧭 Plans</button>
             <button type="button" id="btnAddCustomStore" class="btn" style="padding:4px 7px;font-size:11px;" title="Ajouter manuellement une enseigne">＋ Enseigne</button>
             <button type="button" id="btnAdminDeleteStoreTop" class="btn btn-ghost-danger hidden" style="padding:4px 7px;font-size:11px;width:auto;height:auto;" title="Supprimer le magasin sélectionné (admin)">🗑️</button>
             <button type="button" id="btnToggleOffline" class="sync-pill">
@@ -3594,55 +3592,7 @@
         }
         adminDeleteStore(state.store);
       });
-      function openExternalMapsSearch(provider) {
-  const fallbackQuery = encodeURIComponent('supermarché hypermarché');
-  const buildUrl = (lat, lon) => provider === 'apple'
-    ? (lat != null ? `https://maps.apple.com/?q=${fallbackQuery}&sll=${lat},${lon}` : `https://maps.apple.com/?q=${fallbackQuery}`)
-    : (lat != null ? `https://www.google.com/maps/search/${fallbackQuery}/@${lat},${lon},13z` : `https://www.google.com/maps/search/${fallbackQuery}`);
-
-  const popup = window.open('', '_blank', 'noopener,noreferrer');
-  const navigateTo = (url) => {
-    if (popup && !popup.closed) {
-      try {
-        popup.location.replace(url);
-        return;
-      } catch (_) {}
-    }
-    window.location.href = url;
-  };
-
-  if (!navigator.geolocation) {
-    navigateTo(buildUrl(null, null));
-    return;
-  }
-
-  let settled = false;
-  const fallbackTimer = setTimeout(() => {
-    if (settled) return;
-    settled = true;
-    navigateTo(buildUrl(null, null));
-  }, 2500);
-
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(fallbackTimer);
-      navigateTo(buildUrl(pos.coords.latitude, pos.coords.longitude));
-    },
-    () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(fallbackTimer);
-      navigateTo(buildUrl(null, null));
-    },
-    { enableHighAccuracy: true, timeout: 2200, maximumAge: 60000 }
-  );
-}
-
       $('btnGeoStores').addEventListener('click', detectNearbyStores);
-      $('btnOpenGoogleMaps')?.addEventListener('click', () => openExternalMapsSearch('google'));
-      $('btnOpenApplePlans')?.addEventListener('click', () => openExternalMapsSearch('apple'));
       $('btnAddCustomStore')?.addEventListener('click', promptAddStorePoint);
       $('btnOpenAdminStores')?.addEventListener('click', () => {
         renderAdminStoresModal();
