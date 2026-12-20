@@ -990,7 +990,7 @@
         </div>
         <div class="nav-actions" style="margin-top:8px;">
           <button type="button" class="btn" data-view="back" id="btnNavListe">Liste</button>
-          <button type="button" class="btn" data-view="prices">Prix</button>
+          <button type="button" class="btn hidden" data-view="prices" aria-hidden="true">Prix</button>
           <button type="button" class="btn" data-view="purchases">Achats</button>
           <button type="button" class="btn" data-view="comparator">Comparateur</button>
         </div>
@@ -2889,11 +2889,9 @@
         $('viewComparator').classList.add('hidden');
 
         if (state.secondaryView === 'prices') {
-          $('modeSubtitle').textContent = 'Historique · Prix produits';
-          $('modeSubtitle').className = 'brand-sub';
-          $('viewPrices').classList.remove('hidden');
-          renderPricesView();
-        } else if (state.secondaryView === 'purchases') {
+          state.secondaryView = null;
+        }
+        if (state.secondaryView === 'purchases') {
           $('modeSubtitle').textContent = 'Historique · Vos derniers achats';
           $('modeSubtitle').className = 'brand-sub';
           $('viewPurchases').classList.remove('hidden');
