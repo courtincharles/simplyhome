@@ -1717,7 +1717,10 @@
             if (Array.isArray(invRows)) {
               invRows.forEach((inv) => {
                 if (inv.invited_email) {
-                  invitedEmailMap.set(String(inv.invited_email).toLowerCase().trim(), inv.invited_email.trim());
+                  invitedEmailMap.set(String(inv.invited_email).toLowerCase().trim(), {
+                    email: inv.invited_email.trim(),
+                    status: String(inv.status || '').toLowerCase().trim()
+                  });
                 }
               });
             }
@@ -1728,26 +1731,35 @@
           );
           let fallbackIdx = 0;
 
-          // Ne jamais inventer de "Invité N" fantôme : si l'autre membre n'a pas encore de display_name ni d'email,
-          // on utilise l'email d'invitation si disponible, sinon "En attente" (ou on ne crée pas de faux membre).
-          const mappedMembers = uniqueRows.map((r) => {
-            const isMe = myIdKey && r.user_id === myIdKey;
-            if (isMe) {
-              const mine = (r.display_name && String(r.display_name).trim()) || myLocalPseudo;
-              return { user_id: r.user_id, name: mine, isMe: true };
-            }
-            if (r.display_name && String(r.display_name).trim()) {
-              return { user_id: r.user_id, name: String(r.display_name).trim(), isMe: false };
-            }
-            if (r.email && String(r.email).trim()) {
-              return { user_id: r.user_id, name: String(r.email).split('@')[0], isMe: false };
-            }
-            if (fallbackIdx < fallbackEmails.length) {
-              const em = fallbackEmails[fallbackIdx++];
-              return { user_id: r.user_id, name: em.split('@')[0], isMe: false };
-            }
-            return { user_id: r.user_id, name: 'Invité', isMe: false };
-          });
+          // Afficher uniquement son propre pseudo quand on est seul,
+          // et ajouter le pseudo de l'invité uniquement s'il est vraiment présent dans la salle.
+          const acceptedEmails = new Set(
+            Array.from(invitedEmailMap.entries())
+              .filter(([, v]) => v && v.status === 'accepted')
+              .map(([k]) => k)
+          );
+
+          const mappedMembers = uniqueRows
+            .map((r) => {
+              const isMe = myIdKey && r.user_id === myIdKey;
+              if (isMe) {
+                const mine = (r.display_name && String(r.display_name).trim()) || myLocalPseudo;
+                return { user_id: r.user_id, name: mine, isMe: true };
+              }
+              const rowEmail = String(r.email || '').toLowerCase().trim();
+              const hasName = r.display_name && String(r.display_name).trim();
+              if (!hasName && !rowEmail && acceptedEmails.size === 0 && uniqueRows.length <= 1) {
+                return null;
+              }
+              if (hasName) {
+                return { user_id: r.user_id, name: String(r.display_name).trim(), isMe: false };
+              }
+              if (rowEmail) {
+                return { user_id: r.user_id, name: rowEmail.split('@')[0], isMe: false };
+              }
+              return null;
+            })
+            .filter(Boolean);
 
           // Dédupliquer par nom normalisé (évite "CHARLES · charles")
           const seenNames = new Set();
