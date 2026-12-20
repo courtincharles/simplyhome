@@ -1264,6 +1264,7 @@
           secondaryView: null,
           activeTab: 'liste',
           store: 'Leclerc',
+          caddieStore: 'Leclerc',
           offline: false,
           pendingQueue: [],
           alertSeq: 0,
@@ -1271,6 +1272,7 @@
           alertAckedSeq: 0,
           autoCheckoutGuardUntil: 0,
           catalog: [],
+          catalogStorePrices: {},
           observations: [],
           items: []
         };
@@ -1280,6 +1282,7 @@
         const base = createInitialState();
         const merged = { ...base, ...(rawObj && typeof rawObj === 'object' ? rawObj : {}) };
         merged.catalog = Array.isArray(merged.catalog) ? merged.catalog : [];
+        merged.catalogStorePrices = (merged.catalogStorePrices && typeof merged.catalogStorePrices === 'object') ? merged.catalogStorePrices : {};
         merged.observations = Array.isArray(merged.observations) ? merged.observations : [];
         merged.items = Array.isArray(merged.items) ? merged.items : [];
         merged.pendingQueue = Array.isArray(merged.pendingQueue) ? merged.pendingQueue : [];
@@ -1852,6 +1855,11 @@
               promo: Boolean(row.is_promo)
             };
           });
+          state.observations.forEach((o) => {
+            if (o.productId && typeof o.price === 'number') {
+              setStorePriceInfo(o.productId, o.store, o.price, o.date, o.unit || 'unité');
+            }
+          });
           saveState();
         }
       }
@@ -2049,6 +2057,41 @@
         }, 3000);
       }
 
+
+      function normalizeStoreKey(store) {
+        return String(store || 'Autre').trim();
+      }
+
+      function getStorePriceInfo(prodId, store) {
+        const st = normalizeStoreKey(store || state.store);
+        const map = state.catalogStorePrices?.[prodId];
+        if (map && map[st] && typeof map[st].price === 'number') {
+          return map[st];
+        }
+        return null;
+      }
+
+      function setStorePriceInfo(prodId, store, price, date, unit = 'unité') {
+        if (!prodId) return;
+        const st = normalizeStoreKey(store || state.store);
+        if (!state.catalogStorePrices[prodId]) state.catalogStorePrices[prodId] = {};
+        state.catalogStorePrices[prodId][st] = {
+          price: Number(price),
+          date: date || todayShort(),
+          unit: unit || 'unité'
+        };
+      }
+
+      function isProductAvailableInStore(prod, store) {
+        if (!prod) return false;
+        const st = normalizeStoreKey(store || state.store);
+        if (prod.storeName) {
+          return normalizeStoreKey(prod.storeName) === st;
+        }
+        // Rétrocompatibilité si un ancien produit n'a pas de storeName : visible si un prix existe pour cette enseigne
+        return Boolean(getStorePriceInfo(prod.id, st));
+      }
+
       function findCatalogProduct(id) {
         return state.catalog.find((c) => c.id === id) || null;
       }
@@ -2077,6 +2120,7 @@
           prod = {
             id: 'p_' + uid(),
             name: trimmed,
+            storeName: chosenStore,
             parentId: detectedParent,
             unit: 'unité',
             lastPrice: parsedPrice,
@@ -2306,9 +2350,10 @@
             : `Modifiée pour ce caddie (${activeCaddieStore} ≠ liste ${state.store}).`;
         }
 
-        $('catalogChips').innerHTML = state.catalog.map((c) =>
-          `<button type="button" class="chip" data-chip="${esc(c.id)}">+ ${esc(c.name)}</button>`
-        ).join('');
+        const storeCatalog = state.catalog.filter((c) => isProductAvailableInStore(c, state.store));
+        $('catalogChips').innerHTML = storeCatalog.length
+          ? storeCatalog.map((c) => `<button type="button" class="chip" data-chip="${esc(c.id)}">+ ${esc(c.name)}</button>`).join('')
+          : `<span style="font-size:12px;color:var(--muted);">Aucun produit enregistré pour ${esc(state.store)}.</span>`;
 
         const list = state.activeTab === 'liste'
           ? [...remaining].sort((a, b) => (b.urgentInQueue - a.urgentInQueue) || (b.isNew - a.isNew))
@@ -2338,7 +2383,11 @@
                   </div>
                   <div class="item-sub">
                     ${parent ? `Parent: ${esc(parent.name)} · ` : ''}
-                    Dernier: ${fmtEur(cat?.lastPrice)}${cat?.lastDate ? ` (${esc(cat.lastDate)} · ${esc(cat.lastStore || '')})` : ''}
+                    ${(() => {
+                      const sp = cat ? getStorePriceInfo(cat.id, state.store) : null;
+                      if (sp) return `${esc(state.store)}: ${fmtEur(sp.price)} (${esc(sp.date)})`;
+                      return `Pas de prix chez ${esc(state.store)}`;
+                    })()}
                   </div>
                 </div>
               </button>
@@ -2491,19 +2540,21 @@
           $('suggestionsBox').classList.add('hidden');
           return;
         }
-        const matches = state.catalog.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 4);
-        const exact = state.catalog.some((c) => c.name.toLowerCase() === q);
-        const parentMatch = state.catalog.find((c) => !c.parentId && q.startsWith(c.name.toLowerCase() + ' '));
+        const storeMatches = state.catalog.filter((c) => isProductAvailableInStore(c, state.store) && c.name.toLowerCase().includes(q)).slice(0, 4);
+        const exact = storeMatches.some((c) => c.name.toLowerCase() === q);
+        const parentMatch = state.catalog.find((c) => !c.parentId && isProductAvailableInStore(c, state.store) && q.startsWith(c.name.toLowerCase() + ' '));
 
-        let html = matches.map((m) => `
+        let html = storeMatches.map((m) => {
+          const sp = getStorePriceInfo(m.id, state.store);
+          return `
           <div class="suggestion-btn" style="padding:4px 6px 4px 10px;">
             <button type="button" data-suggest-id="${esc(m.id)}" style="flex:1;background:none;border:none;text-align:left;padding:4px 0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <strong>${esc(m.name)}</strong>
-              <span style="color:var(--muted);">${fmtEur(m.lastPrice)}</span>
+              <strong>${esc(m.name)} <span style="font-size:11px;color:var(--muted);">(${esc(state.store)})</span></strong>
+              <span style="color:var(--muted);">${sp ? fmtEur(sp.price) : '—'}</span>
             </button>
             <button type="button" class="btn btn-ghost-danger" data-del-catalog="${esc(m.id)}" title="Supprimer du catalogue">🗑️</button>
           </div>
-        `).join('');
+        `}).join('');
 
         if (!exact) {
           html += `
@@ -2579,15 +2630,21 @@
         const date = todayShort();
         const cat = findCatalogProduct(item.productId);
         if (cat) {
-          cat.lastPrice = price;
-          cat.lastDate = date;
-          cat.lastStore = store;
+          setStorePriceInfo(cat.id, store, price, date, cat.unit || 'unité');
+          if (normalizeStoreKey(cat.storeName || store) === normalizeStoreKey(store)) {
+            cat.lastPrice = price;
+            cat.lastDate = date;
+            cat.lastStore = store;
+          }
           if (cat.parentId) {
             const parent = findCatalogProduct(cat.parentId);
             if (parent) {
-              parent.lastPrice = price;
-              parent.lastDate = date;
-              parent.lastStore = store;
+              setStorePriceInfo(parent.id, store, price, date, parent.unit || 'unité');
+              if (normalizeStoreKey(parent.storeName || store) === normalizeStoreKey(store)) {
+                parent.lastPrice = price;
+                parent.lastDate = date;
+                parent.lastStore = store;
+              }
             }
           }
         }
@@ -2762,6 +2819,7 @@
             state.catalog.unshift({
               id: 'p_' + uid(),
               name: item.customLabel,
+              storeName: chosenStore,
               parentId: item.productId,
               unit: 'unité',
               lastPrice: item.manualPrice ?? null,
