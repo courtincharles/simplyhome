@@ -1244,6 +1244,14 @@
               <div id="compListRight" class="item-list"></div>
             </div>
           </div>
+
+          <div id="adminComparatorBox" class="card hidden" style="border-color:#fcd34d;background:#fffbeb;display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong style="font-size:12px;text-transform:uppercase;color:#92400e;">Modération admin</strong>
+              <span style="font-size:11px;color:#78350f;">courtincharles@hotmail.fr</span>
+            </div>
+            <div id="adminObservationsList" class="item-list"></div>
+          </div>
         </section>
       </main>
     </div>
@@ -1420,6 +1428,8 @@
     (() => {
       const STORAGE_KEY = 'simplyhome_courses_v4_3';
       const TOLERANCE = 0.05;
+      const ADMIN_EMAIL = 'courtincharles@hotmail.fr';
+      const isAdminUser = () => String(currentUser?.email || '').trim().toLowerCase() === ADMIN_EMAIL;
 
       const cfg = window.SIMPLYHOME_CONFIG || {};
       const hasSupabase = Boolean(window.supabase && cfg.supabaseUrl && cfg.supabasePublishableKey);
@@ -3233,6 +3243,7 @@
         $('compListRight').innerHTML = rightRendered.html;
         $('compTotalLeft').textContent = leftRendered.totalText;
         $('compTotalRight').textContent = rightRendered.totalText;
+        renderAdminComparatorModeration();
       }
 
       $('storeSelect').addEventListener('change', (e) => {
@@ -4209,7 +4220,122 @@
         `).join('');
       }
 
+      async function adminRenameObservation(obsId, nextLabel) {
+        if (!isAdminUser()) return;
+        const clean = String(nextLabel || '').trim();
+        if (!clean) return;
+
+        const obs = state.observations.find((o) => String(o.id) === String(obsId));
+        const oldLabel = obs?.label || '';
+
+        if (sb && !state.offline) {
+          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(obsId));
+          if (isUuid) {
+            const { error } = await sb
+              .from('price_observations')
+              .update({ raw_label: clean })
+              .eq('id', obsId);
+            if (error) {
+              showToast('Erreur renommage Supabase : ' + error.message);
+              return;
+            }
+          }
+          const hhId = obs?.householdId || activeHouseholdId;
+          if (hhId && oldLabel) {
+            await sb
+              .from('products')
+              .update({ name: clean })
+              .eq('household_id', hhId)
+              .ilike('name', oldLabel);
+          }
+        }
+
+        if (obs) obs.label = clean;
+        state.catalog.forEach((c) => {
+          if (oldLabel && c.name.toLowerCase() === oldLabel.toLowerCase()) c.name = clean;
+        });
+
+        saveState();
+        renderComparatorView();
+        showToast(`Libellé mis à jour : ${clean}`);
+      }
+
+      async function adminDeleteObservation(obsId) {
+        if (!isAdminUser()) return;
+        const obs = state.observations.find((o) => String(o.id) === String(obsId));
+        if (!obs) return;
+        if (!window.confirm(`Supprimer définitivement « ${obs.label} » (${obs.store}) ?`)) return;
+
+        if (sb && !state.offline) {
+          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(obsId));
+          if (isUuid) {
+            const { error } = await sb
+              .from('price_observations')
+              .delete()
+              .eq('id', obsId);
+            if (error) {
+              showToast('Erreur suppression Supabase : ' + error.message);
+              return;
+            }
+          }
+        }
+
+        state.observations = state.observations.filter((o) => String(o.id) !== String(obsId));
+        saveState();
+        renderComparatorView();
+        showToast(`« ${obs.label} » supprimé`);
+      }
+
+      function renderAdminComparatorModeration() {
+        const box = $('adminComparatorBox');
+        const listEl = $('adminObservationsList');
+        if (!box || !listEl) return;
+
+        if (!isAdminUser()) {
+          box.classList.add('hidden');
+          listEl.innerHTML = '';
+          return;
+        }
+
+        box.classList.remove('hidden');
+        const filterText = compQuery.trim().toLowerCase();
+        const rows = state.observations
+          .filter((o) => !filterText || String(o.label || '').toLowerCase().includes(filterText))
+          .slice(0, 20);
+
+        if (!rows.length) {
+          listEl.innerHTML = '<div style="font-size:12px;color:#78350f;">Aucune observation à modérer.</div>';
+          return;
+        }
+
+        listEl.innerHTML = rows.map((o) => `
+          <div class="space-row" style="background:#fff;">
+            <div style="min-width:0;">
+              <strong>${esc(o.label)}</strong>
+              <div style="font-size:11px;color:var(--muted);">${esc(o.store)} · ${fmtEur(o.price)} · ${esc(o.date || '')}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="btn" data-admin-rename="${esc(o.id)}">✏️</button>
+              <button type="button" class="btn btn-ghost-danger" data-admin-delete="${esc(o.id)}">🗑️</button>
+            </div>
+          </div>
+        `).join('');
+      }
+
       document.addEventListener('click', (e) => {
+        const adminRen = e.target.closest('[data-admin-rename]');
+        if (adminRen) {
+          const id = adminRen.dataset.adminRename;
+          const obs = state.observations.find((o) => String(o.id) === String(id));
+          const next = window.prompt('Corriger le nom du produit :', obs?.label || '');
+          if (next && next.trim()) adminRenameObservation(id, next.trim());
+          return;
+        }
+        const adminDel = e.target.closest('[data-admin-delete]');
+        if (adminDel) {
+          adminDeleteObservation(adminDel.dataset.adminDelete);
+          return;
+        }
         const btn = e.target.closest('[data-toggle-purchase]');
         if (!btn) return;
         const el = document.getElementById('purchaseDetail_' + btn.dataset.togglePurchase);
