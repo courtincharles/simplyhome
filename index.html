@@ -1161,6 +1161,13 @@
             </div>
             <button type="button" class="btn" data-view="back">← Retour</button>
           </div>
+          <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 12px;">
+            <label for="purchaseDateFilter" style="font-size:12px;font-weight:700;color:var(--muted);">Filtrer par date :</label>
+            <div style="display:flex;align-items:center;gap:6px;flex:1;justify-content:flex-end;">
+              <input id="purchaseDateFilter" type="date" class="input" style="max-width:170px;padding:6px 10px;font-size:12px;" />
+              <button type="button" id="btnClearPurchaseDate" class="btn" style="padding:6px 10px;font-size:12px;">Toutes</button>
+            </div>
+          </div>
           <div id="lastPurchaseBanner" class="card hidden" style="background:var(--primary-soft);border-color:#a7f3d0;display:flex;flex-direction:column;gap:8px;"></div>
           <div id="purchasesList" class="item-list"></div>
         </section>
@@ -1457,7 +1464,15 @@
       const fmtEur = (n) => (typeof n === 'number' && !Number.isNaN(n) ? n.toFixed(2).replace('.', ',') + ' €' : '—');
       const todayShort = () => {
         const d = new Date();
-        return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+        return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+      };
+      const formatDateFr = (isoOrStr) => {
+        if (!isoOrStr) return todayShort();
+        const dt = new Date(isoOrStr);
+        if (!Number.isNaN(dt.getTime())) {
+          return `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()}`;
+        }
+        return String(isoOrStr);
       };
 
       function createInitialState() {
@@ -1506,6 +1521,7 @@
       let compStoreRight = (state.store === 'Carrefour') ? 'Intermarché' : 'Carrefour';
       let compQuery = '';
       let compSelectedList = 'current';
+      let purchaseDateFilter = '';
 
       function loadState() {
         try {
@@ -2262,7 +2278,7 @@
           state.observations = data.map((row) => {
             const dt = row.bought_at ? new Date(row.bought_at) : null;
             const dateStr = dt && !Number.isNaN(dt.getTime())
-              ? `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`
+              ? `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()}`
               : todayShort();
             return {
               id: row.id,
@@ -2345,7 +2361,7 @@
         const remotePurchases = purchaseRows.map((row) => {
           const dt = row.created_at ? new Date(row.created_at) : null;
           const dateStr = dt && !Number.isNaN(dt.getTime())
-            ? `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`
+            ? `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()}`
             : todayShort();
           return {
             id: row.id,
@@ -4289,20 +4305,71 @@
         showToast(`Course validée (${fmtEur(totalPaid)}) — ouverte dans Vos derniers achats`);
       });
 
-      function renderPurchasesView() {
+      async function deletePurchase(purchaseId) {
         const list = Array.isArray(state.purchases) ? state.purchases : [];
-        const last = state.lastPurchaseSummary || list[0] || null;
+        const pur = list.find((p) => String(p.id) === String(purchaseId));
+        if (!pur) return;
+        const ok = window.confirm(`Supprimer cette liste d’achat (${pur.store} · ${formatDateFr(pur.createdAt || pur.date)}) ?`);
+        if (!ok) return;
+
+        if (sb && !state.offline) {
+          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(purchaseId));
+          if (isUuid) {
+            try {
+              await sb.from('purchase_participants').delete().eq('purchase_id', purchaseId);
+              const { error } = await sb.from('purchase_history').delete().eq('id', purchaseId);
+              if (error) {
+                showToast('Erreur suppression Supabase : ' + error.message);
+                return;
+              }
+            } catch (err) {
+              console.warn('deletePurchase error:', err);
+              showToast('Erreur réseau lors de la suppression');
+              return;
+            }
+          }
+        }
+
+        state.purchases = list.filter((p) => String(p.id) !== String(purchaseId));
+        state.lastPurchaseSummary = state.purchases[0] || null;
+        saveState();
+        renderPurchasesView();
+        showToast('Liste d’achat supprimée');
+      }
+
+      function renderPurchasesView() {
+        const allList = Array.isArray(state.purchases) ? state.purchases : [];
+        const dateFilterEl = $('purchaseDateFilter');
+        if (dateFilterEl && dateFilterEl.value !== purchaseDateFilter) {
+          dateFilterEl.value = purchaseDateFilter;
+        }
+
+        let targetFrDate = '';
+        if (purchaseDateFilter && /^\d{4}-\d{2}-\d{2}$/.test(purchaseDateFilter)) {
+          const [y, m, d] = purchaseDateFilter.split('-');
+          targetFrDate = `${d}/${m}/${y}`;
+        }
+
+        const list = targetFrDate
+          ? allList.filter((p) => formatDateFr(p.createdAt || p.date) === targetFrDate)
+          : allList;
+
+        const last = list[0] || null;
         const banner = $('lastPurchaseBanner');
         if (last) {
+          const lastDateFr = formatDateFr(last.createdAt || last.date);
           banner.classList.remove('hidden');
           banner.innerHTML = `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
               <div>
                 <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--primary-dark);">Dernière course validée</div>
                 <div style="font-size:16px;font-weight:800;">${esc(last.store)} · ${fmtEur(last.total)}</div>
-                <div style="font-size:12px;color:#065f46;">${esc(last.date)} · ${last.items?.length || 0} article(s)</div>
+                <div style="font-size:12px;color:#065f46;">${esc(lastDateFr)} · ${last.items?.length || 0} article(s)</div>
               </div>
-              <button type="button" class="btn btn-primary" data-toggle-purchase="${esc(last.id)}">Détail</button>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="btn btn-primary" data-toggle-purchase="${esc(last.id)}">Détail</button>
+                <button type="button" class="btn btn-ghost-danger" data-delete-purchase="${esc(last.id)}" title="Supprimer cette liste d’achat">🗑️</button>
+              </div>
             </div>
             <div id="purchaseDetail_${esc(last.id)}" class="hidden" style="border-top:1px solid #a7f3d0;padding-top:8px;">
               ${(last.items || []).map((it) => `
@@ -4318,20 +4385,25 @@
         }
 
         if (!list.length) {
-          $('purchasesList').innerHTML = '<div class="empty-box">Aucun achat validé pour le moment.</div>';
+          $('purchasesList').innerHTML = targetFrDate
+            ? `<div class="empty-box">Aucun achat trouvé pour le ${esc(targetFrDate)}.</div>`
+            : '<div class="empty-box">Aucun achat validé pour le moment.</div>';
           return;
         }
 
-        $('purchasesList').innerHTML = list.map((p) => `
+        $('purchasesList').innerHTML = list.map((p) => {
+          const pDateFr = formatDateFr(p.createdAt || p.date);
+          return `
           <div class="card" style="display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <div>
                 <strong style="font-size:14px;">${esc(p.store)}</strong>
-                <div style="font-size:12px;color:var(--muted);">${esc(p.date)} · ${p.items?.length || 0} article(s)</div>
+                <div style="font-size:12px;color:var(--muted);">${esc(pDateFr)} · ${p.items?.length || 0} article(s)</div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;">
+              <div style="display:flex;align-items:center;gap:6px;">
                 <strong style="font-size:15px;color:var(--primary-dark);">${fmtEur(p.total)}</strong>
                 <button type="button" class="btn" data-toggle-purchase="${esc(p.id)}">Détail</button>
+                <button type="button" class="btn btn-ghost-danger" data-delete-purchase="${esc(p.id)}" title="Supprimer cette liste d’achat">🗑️</button>
               </div>
             </div>
             <div id="purchaseDetail_${esc(p.id)}" class="hidden" style="border-top:1px solid var(--border);padding-top:6px;">
@@ -4343,7 +4415,8 @@
               `).join('')}
             </div>
           </div>
-        `).join('');
+        `;
+        }).join('');
       }
 
       async function adminRenameObservation(obsId, nextLabel) {
@@ -4467,10 +4540,25 @@
           adminDeleteObservation(adminDel.dataset.adminDelete);
           return;
         }
+        const delPur = e.target.closest('[data-delete-purchase]');
+        if (delPur) {
+          deletePurchase(delPur.dataset.deletePurchase);
+          return;
+        }
         const btn = e.target.closest('[data-toggle-purchase]');
         if (!btn) return;
         const el = document.getElementById('purchaseDetail_' + btn.dataset.togglePurchase);
         if (el) el.classList.toggle('hidden');
+      });
+
+      $('purchaseDateFilter').addEventListener('change', (e) => {
+        purchaseDateFilter = e.target.value || '';
+        renderPurchasesView();
+      });
+      $('btnClearPurchaseDate').addEventListener('click', () => {
+        purchaseDateFilter = '';
+        $('purchaseDateFilter').value = '';
+        renderPurchasesView();
       });
 
       document.querySelectorAll('[data-close]').forEach((btn) => {
