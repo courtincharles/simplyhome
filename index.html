@@ -2858,7 +2858,7 @@
         $('catalogModal').classList.remove('hidden');
       });
 
-      $('catalogModalList').addEventListener('click', (e) => {
+      $('catalogModalList').addEventListener('click', async (e) => {
         const delBtn = e.target.closest('[data-del-catalog]');
         if (delBtn) {
           deleteCatalogProduct(delBtn.dataset.delCatalog);
