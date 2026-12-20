@@ -991,6 +991,7 @@
         <div class="nav-actions" style="margin-top:8px;">
           <button type="button" class="btn" data-view="back" id="btnNavListe">Liste</button>
           <button type="button" class="btn" data-view="prices">Prix</button>
+          <button type="button" class="btn" data-view="purchases">Achats</button>
           <button type="button" class="btn" data-view="comparator">Comparateur</button>
         </div>
 
@@ -1146,6 +1147,19 @@
             <button type="button" class="btn" data-view="back">← Retour</button>
           </div>
           <div id="pricesList" class="item-list"></div>
+        </section>
+
+        <!-- VUE SECONDAIRE : VOS DERNIERS ACHATS -->
+        <section id="viewPurchases" class="item-list hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <h2 style="margin:0;font-size:17px;font-weight:800;">Vos derniers achats</h2>
+              <p style="margin:0;font-size:12px;color:var(--muted);">Totaux par enseigne et détail des courses passées</p>
+            </div>
+            <button type="button" class="btn" data-view="back">← Retour</button>
+          </div>
+          <div id="lastPurchaseBanner" class="card hidden" style="background:var(--primary-soft);border-color:#a7f3d0;display:flex;flex-direction:column;gap:8px;"></div>
+          <div id="purchasesList" class="item-list"></div>
         </section>
 
         <!-- VUE SECONDAIRE : COMPARATEUR 2 COLONNES -->
@@ -1416,6 +1430,8 @@
           receiptModalOpen: false,
           receiptStore: null,
           receiptDraft: [],
+          purchases: [],
+          lastPurchaseSummary: null,
           catalog: [],
           catalogStorePrices: {},
           observations: [],
@@ -2470,13 +2486,14 @@
 
         const navListe = $('btnNavListe');
         if (navListe) navListe.classList.toggle('active', !state.secondaryView);
-        document.querySelectorAll('[data-view="prices"], [data-view="comparator"]').forEach((btn) => {
+        document.querySelectorAll('[data-view="prices"], [data-view="purchases"], [data-view="comparator"]').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.view === state.secondaryView);
         });
 
         $('viewShopping').classList.add('hidden');
         $('viewCheckout').classList.add('hidden');
         $('viewPrices').classList.add('hidden');
+        $('viewPurchases').classList.add('hidden');
         $('viewComparator').classList.add('hidden');
 
         if (state.secondaryView === 'prices') {
@@ -2484,6 +2501,11 @@
           $('modeSubtitle').className = 'brand-sub';
           $('viewPrices').classList.remove('hidden');
           renderPricesView();
+        } else if (state.secondaryView === 'purchases') {
+          $('modeSubtitle').textContent = 'Historique · Vos derniers achats';
+          $('modeSubtitle').className = 'brand-sub';
+          $('viewPurchases').classList.remove('hidden');
+          renderPurchasesView();
         } else if (state.secondaryView === 'comparator') {
           $('modeSubtitle').textContent = 'Comparateur multi-enseignes';
           $('modeSubtitle').className = 'brand-sub';
@@ -3196,11 +3218,21 @@
             const price = parsePriceToken(m[1]);
             if (price === null) continue;
             let label = line.slice(0, m.index).replace(/[*#\-–—.:]+$/g, '').trim();
-            if (!label && i > 0) {
-              label = lines[i - 1].replace(/[*#\-–—.:]+$/g, '').trim();
+            if ((!label || /^\d+[.,]?\d*$/.test(label)) && i > 0) {
+              const prev = lines[i - 1].replace(/[*#\-–—.:]+$/g, '').trim();
+              if (prev && !isTotalLine(prev)) label = prev;
             }
             if (label && !isTotalLine(label)) {
               parsed.push({ label, price, raw: line });
+            }
+          } else {
+            const inlinePrice = line.match(/(\d{1,3}[.,]\d{2})\s*€?/);
+            if (inlinePrice && !isTotalLine(line)) {
+              const price = parsePriceToken(inlinePrice[1]);
+              const label = line.replace(inlinePrice[0], '').replace(/[*#\-–—.:]+$/g, '').trim();
+              if (price !== null && label.length >= 2) {
+                parsed.push({ label, price, raw: line });
+              }
             }
           }
         }
@@ -3587,14 +3619,142 @@
           }
         }
 
+        const purchasedItems = receiptDraft
+          .map((line) => {
+            const item = state.items.find((it) => it.id === line.itemId);
+            if (!item) return null;
+            const finalPrice = (line.kind === 'conflict' && line.choice === 'manual' && typeof item.manualPrice === 'number')
+              ? item.manualPrice
+              : line.ticketPrice;
+            return {
+              name: displayName(item),
+              price: Number(finalPrice || 0),
+              manualPrice: item.manualPrice ?? null,
+              promo: Boolean(line.promo),
+              source: item.priceSource || 'receipt'
+            };
+          })
+          .filter(Boolean);
+
+        const totalPaid = Number(purchasedItems.reduce((acc, x) => acc + (x.price || 0), 0).toFixed(2));
+        const purchaseRecord = {
+          id: 'pur_' + uid(),
+          store,
+          date: todayShort(),
+          createdAt: new Date().toISOString(),
+          total: totalPaid,
+          receiptPath: uploadedReceiptPath,
+          items: purchasedItems
+        };
+
+        state.purchases = Array.isArray(state.purchases) ? state.purchases : [];
+        state.purchases.unshift(purchaseRecord);
+        state.lastPurchaseSummary = purchaseRecord;
+
+        if (sb && supaReady && !state.offline && activeHouseholdId) {
+          try {
+            await sb.from('purchase_history').insert({
+              household_id: activeHouseholdId,
+              user_id: currentUser?.id || null,
+              store_name: store,
+              total_paid: totalPaid,
+              receipt_path: uploadedReceiptPath,
+              items_json: purchasedItems
+            });
+          } catch (err) {
+            console.warn('purchase_history insert error:', err);
+          }
+        }
+
+        // Vider le caddie validé et repasser en mode normal sur l'onglet "Vos derniers achats"
+        const cartIds = new Set(receiptDraft.map((l) => l.itemId));
+        for (const id of cartIds) {
+          await supaDeleteItem(id);
+        }
+        state.items = state.items.filter((it) => !cartIds.has(it.id));
+        receiptDraft = [];
         state.receiptModalOpen = false;
-        supaUpdateSession({ receipt_modal_open: false, receipt_draft: [] });
+        state.receiptStore = null;
+        state.receiptDraft = [];
+        state.mode = 'shopping';
+        state.activeTab = 'liste';
+        state.secondaryView = 'purchases';
+        supaUpdateSession({
+          mode: 'shopping',
+          receipt_modal_open: false,
+          receipt_store: null,
+          receipt_draft: []
+        });
         stopReceiptCamera();
         $('receiptModal').classList.add('hidden');
         selectedReceiptFile = null;
         saveState();
         render();
-        showToast(uploadedReceiptPath ? 'Ticket envoyé dans receipts & réconcilié' : 'Ticket réconcilié & comparateur mis à jour');
+        showToast(`Course validée (${fmtEur(totalPaid)}) — ouverte dans Vos derniers achats`);
+      });
+
+      function renderPurchasesView() {
+        const list = Array.isArray(state.purchases) ? state.purchases : [];
+        const last = state.lastPurchaseSummary || list[0] || null;
+        const banner = $('lastPurchaseBanner');
+        if (last) {
+          banner.classList.remove('hidden');
+          banner.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--primary-dark);">Dernière course validée</div>
+                <div style="font-size:16px;font-weight:800;">${esc(last.store)} · ${fmtEur(last.total)}</div>
+                <div style="font-size:12px;color:#065f46;">${esc(last.date)} · ${last.items?.length || 0} article(s)</div>
+              </div>
+              <button type="button" class="btn btn-primary" data-toggle-purchase="${esc(last.id)}">Détail</button>
+            </div>
+            <div id="purchaseDetail_${esc(last.id)}" class="hidden" style="border-top:1px solid #a7f3d0;padding-top:8px;">
+              ${(last.items || []).map((it) => `
+                <div class="summary-row">
+                  <span>${esc(it.name)} ${it.promo ? '<span class="tag tag-promo">Promo</span>' : ''}</span>
+                  <strong>${fmtEur(it.price)}</strong>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        } else {
+          banner.classList.add('hidden');
+        }
+
+        if (!list.length) {
+          $('purchasesList').innerHTML = '<div class="empty-box">Aucun achat validé pour le moment.</div>';
+          return;
+        }
+
+        $('purchasesList').innerHTML = list.map((p) => `
+          <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div>
+                <strong style="font-size:14px;">${esc(p.store)}</strong>
+                <div style="font-size:12px;color:var(--muted);">${esc(p.date)} · ${p.items?.length || 0} article(s)</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <strong style="font-size:15px;color:var(--primary-dark);">${fmtEur(p.total)}</strong>
+                <button type="button" class="btn" data-toggle-purchase="${esc(p.id)}">Détail</button>
+              </div>
+            </div>
+            <div id="purchaseDetail_${esc(p.id)}" class="hidden" style="border-top:1px solid var(--border);padding-top:6px;">
+              ${(p.items || []).map((it) => `
+                <div class="summary-row">
+                  <span>${esc(it.name)} ${it.promo ? '<span class="tag tag-promo">Promo</span>' : ''}</span>
+                  <strong>${fmtEur(it.price)}</strong>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `).join('');
+      }
+
+      document.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-toggle-purchase]');
+        if (!btn) return;
+        const el = document.getElementById('purchaseDetail_' + btn.dataset.togglePurchase);
+        if (el) el.classList.toggle('hidden');
       });
 
       document.querySelectorAll('[data-close]').forEach((btn) => {
