@@ -848,6 +848,9 @@
           <button type="submit" id="btnAuthSubmit" class="btn btn-primary" style="padding:12px;font-size:14px;">
             Se connecter
           </button>
+          <button type="button" id="btnForgotPassword" class="btn" style="background:transparent;border:none;color:var(--primary-dark);font-size:12px;padding:6px;text-decoration:underline;align-self:center;">
+            Mot de passe oublié ?
+          </button>
         </form>
       </div>
     </div>
@@ -1293,6 +1296,7 @@
         $('tabAuthSignup').classList.remove('active');
         $('btnAuthSubmit').textContent = 'Se connecter';
         $('authPassword').autocomplete = 'current-password';
+        $('btnForgotPassword').classList.remove('hidden');
         setAuthMessage(null, '');
       });
 
@@ -1302,7 +1306,34 @@
         $('tabAuthLogin').classList.remove('active');
         $('btnAuthSubmit').textContent = 'Créer un compte';
         $('authPassword').autocomplete = 'new-password';
+        $('btnForgotPassword').classList.add('hidden');
         setAuthMessage(null, '');
+      });
+
+      $('btnForgotPassword').addEventListener('click', async () => {
+        if (!sb) {
+          setAuthMessage('error', 'Configuration Supabase manquante dans config.js.');
+          return;
+        }
+        const email = $('authEmail').value.trim();
+        if (!email) {
+          setAuthMessage('error', 'Saisis d’abord ton adresse e-mail ci-dessus pour recevoir le lien de réinitialisation.');
+          $('authEmail').focus();
+          return;
+        }
+        setAuthMessage(null, '');
+        $('btnForgotPassword').disabled = true;
+        try {
+          const { error } = await sb.auth.resetPasswordForEmail(email, {
+            redirectTo: window.location.origin + window.location.pathname
+          });
+          if (error) throw error;
+          setAuthMessage('info', `Un e-mail de réinitialisation a été envoyé à ${email}. Vérifie ta boîte de réception (et tes spams).`);
+        } catch (err) {
+          setAuthMessage('error', err?.message || 'Impossible d’envoyer l’e-mail de réinitialisation.');
+        } finally {
+          $('btnForgotPassword').disabled = false;
+        }
       });
 
       $('authForm').addEventListener('submit', async (e) => {
@@ -1328,7 +1359,16 @@
             }
           }
         } catch (err) {
-          setAuthMessage('error', err?.message || 'Erreur d’authentification.');
+          const rawMsg = String(err?.message || '').toLowerCase();
+          if (rawMsg.includes('invalid login credentials') || rawMsg.includes('invalid credentials')) {
+            setAuthMessage('error', 'Adresse e-mail ou mot de passe incorrect. Vérifie tes identifiants ou clique sur « Mot de passe oublié ? ».');
+          } else if (rawMsg.includes('email not confirmed')) {
+            setAuthMessage('error', 'Ton adresse e-mail n’est pas encore confirmée. Vérifie ta boîte mail.');
+          } else if (rawMsg.includes('user already registered')) {
+            setAuthMessage('error', 'Un compte existe déjà avec cette adresse e-mail.');
+          } else {
+            setAuthMessage('error', err?.message || 'Erreur d’authentification.');
+          }
         } finally {
           $('btnAuthSubmit').disabled = false;
         }
