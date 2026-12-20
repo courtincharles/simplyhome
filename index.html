@@ -1727,7 +1727,7 @@
           } catch (_) {}
 
           const fallbackEmails = Array.from(invitedEmailMap.values()).filter(
-            (em) => em.toLowerCase() !== String(currentUser?.email || '').toLowerCase().trim()
+            (em) => em && em.email && em.email.toLowerCase() !== String(currentUser?.email || '').toLowerCase().trim()
           );
           let fallbackIdx = 0;
 
