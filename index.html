@@ -1538,10 +1538,12 @@
         $('membersCountBadge').textContent = String(membersCount);
         const membersEl = $('roomMembersList');
         if (membersEl) {
-          if (roomMembers.length > 0) {
+          const myPseudo = localStorage.getItem('simplyhome_pseudo') || (currentUser?.email ? currentUser.email.split('@')[0] : '');
+          if (membersCount <= 1) {
+            membersEl.textContent = myPseudo;
+          } else if (roomMembers.length > 0) {
             membersEl.textContent = roomMembers.map((m) => m.name).join(' · ');
           } else {
-            const myPseudo = localStorage.getItem('simplyhome_pseudo') || (currentUser?.email ? currentUser.email.split('@')[0] : '');
             membersEl.textContent = myPseudo;
           }
         }
@@ -1800,6 +1802,14 @@
           }));
         } else {
           mySpaces = [];
+        }
+
+        // Mettre à jour activeHouseholdName à partir de l'espace actif uniquement
+        if (activeHouseholdId) {
+          const activeSpace = mySpaces.find((s) => String(s.id) === String(activeHouseholdId));
+          if (activeSpace && activeSpace.name) {
+            activeHouseholdName = activeSpace.name;
+          }
         }
 
         // 2. Invitations reçues (en attente)
@@ -2143,7 +2153,7 @@
           await loadSpacesAndInvites();
           activeHouseholdId = householdId;
           const currentSpace = mySpaces.find((s) => s.id === activeHouseholdId);
-          activeHouseholdName = currentSpace?.name || 'Espace';
+          activeHouseholdName = currentSpace?.name || 'Mon espace';
 
           const { data: existing, error: selErr } = await sb
             .from('shopping_sessions')
