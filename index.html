@@ -1026,8 +1026,8 @@
               <option value="Utile">Utile</option>
               <option value="Autre">Autre</option>
             </select>
-            <button type="button" id="btnAddStorePoint" class="btn" style="padding:4px 7px;font-size:11px;" title="Ajouter un point de vente précis (ex. Carrefour City Oberkampf)">+ Magasin</button>
             <button type="button" id="btnGeoStores" class="btn" style="padding:4px 7px;font-size:11px;" title="Détecter les enseignes autour de vous (géolocalisation)">📍 Auto</button>
+            <button type="button" id="btnAdminDeleteStoreTop" class="btn btn-ghost-danger hidden" style="padding:4px 7px;font-size:11px;width:auto;height:auto;" title="Supprimer le magasin sélectionné (admin)">🗑️</button>
             <button type="button" id="btnToggleOffline" class="sync-pill">
               <span class="dot"></span>
               <span id="syncLabel">Connexion...</span>
@@ -2809,13 +2809,12 @@
               );
               if (!pick || !pick.trim()) return;
 
-              let chosen = '';
               const num = parseInt(pick.trim(), 10);
-              if (!Number.isNaN(num) && num >= 1 && num <= labels.length) {
-                chosen = labels[num - 1];
-              } else {
-                chosen = pick.trim();
+              if (Number.isNaN(num) || num < 1 || num > labels.length) {
+                showToast('Sélection annulée : choisis uniquement un numéro de la liste.');
+                return;
               }
+              const chosen = labels[num - 1];
 
               if (!Array.isArray(state.customStores)) state.customStores = [];
               if (!state.customStores.includes(chosen) && !DEFAULT_STORES.includes(chosen)) {
@@ -2918,7 +2917,9 @@
         syncAllStoreSelects();
         saveState();
         render();
-        renderAdminStoresModal();
+        if (!$('adminStoresModal').classList.contains('hidden')) {
+          renderAdminStoresModal();
+        }
         showToast(`Enseigne supprimée : ${storeName}`);
       }
 
@@ -3148,6 +3149,11 @@
         syncAllStoreSelects();
         if ($('storeSelect').value !== state.store) {
           $('storeSelect').value = state.store;
+        }
+        const delStoreTopBtn = $('btnAdminDeleteStoreTop');
+        if (delStoreTopBtn) {
+          const canDeleteCurrent = isAdminUser() && !DEFAULT_STORES.includes(state.store);
+          delStoreTopBtn.classList.toggle('hidden', !canDeleteCurrent);
         }
         $('btnToggleOffline').classList.toggle('offline', state.offline || !supaReady);
         if (state.offline) {
@@ -3563,7 +3569,14 @@
         renderAdminComparatorModeration();
       }
 
-      $('btnAddStorePoint').addEventListener('click', promptAddStorePoint);
+      $('btnAdminDeleteStoreTop')?.addEventListener('click', () => {
+        if (!isAdminUser()) return;
+        if (DEFAULT_STORES.includes(state.store)) {
+          showToast('Impossible de supprimer une enseigne par défaut');
+          return;
+        }
+        adminDeleteStore(state.store);
+      });
       $('btnGeoStores').addEventListener('click', detectNearbyStores);
       $('btnOpenAdminStores')?.addEventListener('click', () => {
         renderAdminStoresModal();
