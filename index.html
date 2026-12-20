@@ -1992,7 +1992,7 @@
           }
 
           supaReady = true;
-          await Promise.all([supaPullItems(), supaPullObservations()]);
+          await Promise.all([supaPullItems(), supaPullObservations(), supaPullPurchases()]);
           supaSubscribe();
           saveState();
           render();
@@ -2077,6 +2077,91 @@
           });
           saveState();
         }
+      }
+
+      async function getCurrentRoomParticipantIds() {
+        const ids = new Set();
+        if (currentUser?.id) ids.add(currentUser.id);
+        if (!sb || !activeHouseholdId) return Array.from(ids);
+        try {
+          const { data, error } = await sb
+            .from('household_members')
+            .select('user_id')
+            .eq('household_id', activeHouseholdId);
+          if (!error && Array.isArray(data)) {
+            data.forEach((m) => { if (m.user_id) ids.add(m.user_id); });
+          }
+        } catch (_) {}
+        return Array.from(ids);
+      }
+
+      async function supaPullPurchases() {
+        if (!sb || !currentUser?.id) return;
+        let purchaseRows = [];
+        let usedParticipantsTable = false;
+
+        try {
+          const { data: partRows, error: partErr } = await sb
+            .from('purchase_participants')
+            .select('purchase_id')
+            .eq('user_id', currentUser.id);
+
+          if (!partErr && Array.isArray(partRows)) {
+            usedParticipantsTable = true;
+            const purchaseIds = Array.from(new Set(partRows.map((r) => r.purchase_id).filter(Boolean)));
+            if (purchaseIds.length > 0) {
+              const { data: rows, error: pErr } = await sb
+                .from('purchase_history')
+                .select('*')
+                .in('id', purchaseIds)
+                .order('created_at', { ascending: false });
+              if (!pErr && Array.isArray(rows)) {
+                purchaseRows = rows;
+              }
+            }
+          }
+        } catch (_) {}
+
+        if (!usedParticipantsTable) {
+          if (!activeHouseholdId) return;
+          const { data, error } = await sb
+            .from('purchase_history')
+            .select('*')
+            .eq('household_id', activeHouseholdId)
+            .order('created_at', { ascending: false });
+          if (error || !Array.isArray(data)) return;
+          purchaseRows = data;
+        }
+
+        const remotePurchases = purchaseRows.map((row) => {
+          const dt = row.created_at ? new Date(row.created_at) : null;
+          const dateStr = dt && !Number.isNaN(dt.getTime())
+            ? `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`
+            : todayShort();
+          return {
+            id: row.id,
+            householdId: row.household_id || null,
+            store: row.store_name || 'Autre',
+            date: dateStr,
+            createdAt: row.created_at || new Date().toISOString(),
+            total: Number(row.total_paid || 0),
+            receiptPath: row.receipt_path || null,
+            items: Array.isArray(row.items_json) ? row.items_json : []
+          };
+        });
+
+        const localOnly = (Array.isArray(state.purchases) ? state.purchases : []).filter(
+          (p) => String(p.id || '').startsWith('pur_') && !remotePurchases.some((r) => r.createdAt === p.createdAt && r.total === p.total)
+        );
+        state.purchases = [...localOnly, ...remotePurchases].sort(
+          (a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+        );
+        if (state.purchases.length > 0) {
+          state.lastPurchaseSummary = state.purchases[0];
+        } else {
+          state.lastPurchaseSummary = null;
+        }
+        saveState();
       }
 
       async function supaUpdateSession(patch) {
@@ -2192,7 +2277,7 @@
         if (!sb || !supaSessionId || state.offline) return;
         const { data, error } = await sb
           .from('shopping_sessions')
-          .select('mode, store_name, alert_seq')
+          .select('mode, store_name, alert_seq, receipt_modal_open, receipt_store, receipt_draft')
           .eq('id', supaSessionId)
           .single();
         if (error || !data) return;
@@ -2258,6 +2343,35 @@
           .on('postgres_changes', {
             event: '*',
             schema: 'public',
+            table: 'purchase_history'
+          }, (payload) => {
+            if (state.offline) return;
+            const row = payload.new || payload.old || {};
+            if (!row.household_id || row.household_id === activeHouseholdId) {
+              supaPullPurchases().then(() => {
+                if (payload.eventType === 'INSERT' && state.purchases.some((p) => p.id === row.id)) {
+                  state.secondaryView = 'purchases';
+                  showToast(`Course validée (${fmtEur(Number(row.total_paid || 0))}) · ${row.store_name || ''}`);
+                }
+                render();
+              });
+            }
+          })
+          .on('postgres_changes', {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'purchase_participants',
+            filter: currentUser?.id ? `user_id=eq.${currentUser.id}` : undefined
+          }, () => {
+            if (state.offline) return;
+            supaPullPurchases().then(() => {
+              state.secondaryView = 'purchases';
+              render();
+            });
+          })
+          .on('postgres_changes', {
+            event: '*',
+            schema: 'public',
             table: 'shopping_sessions'
           }, (payload) => {
             if (state.offline) return;
@@ -2276,6 +2390,10 @@
             }
             if (Array.isArray(row.receipt_draft)) {
               receiptDraft = row.receipt_draft;
+            }
+            if (row.mode === 'shopping' && row.receipt_modal_open === false) {
+              state.secondaryView = 'purchases';
+              supaPullPurchases();
             }
             saveState();
             render();
@@ -2296,6 +2414,7 @@
               if (!sess) return;
               supaPullItems();
               supaPullObservations();
+              supaPullPurchases();
               supaPullSessionMeta();
               loadSpacesAndInvites().then(() => {
                 if ($('membersCountBadge')) $('membersCountBadge').textContent = String(membersCount);
@@ -3725,14 +3844,37 @@
 
         if (sb && supaReady && !state.offline && activeHouseholdId) {
           try {
-            await sb.from('purchase_history').insert({
-              household_id: activeHouseholdId,
-              user_id: currentUser?.id || null,
-              store_name: store,
-              total_paid: totalPaid,
-              receipt_path: uploadedReceiptPath,
-              items_json: purchasedItems
-            });
+            const participantIds = await getCurrentRoomParticipantIds();
+            const { data: insertedPurchase, error: pErr } = await sb
+              .from('purchase_history')
+              .insert({
+                household_id: activeHouseholdId,
+                user_id: currentUser?.id || null,
+                store_name: store,
+                total_paid: totalPaid,
+                receipt_path: uploadedReceiptPath,
+                items_json: purchasedItems
+              })
+              .select('id, created_at')
+              .single();
+
+            if (!pErr && insertedPurchase?.id) {
+              purchaseRecord.id = insertedPurchase.id;
+              purchaseRecord.createdAt = insertedPurchase.created_at || purchaseRecord.createdAt;
+              purchaseRecord.householdId = activeHouseholdId;
+              const partPayload = participantIds.map((uidVal) => ({
+                purchase_id: insertedPurchase.id,
+                user_id: uidVal
+              }));
+              if (partPayload.length > 0) {
+                const { error: partErr } = await sb
+                  .from('purchase_participants')
+                  .upsert(partPayload, { onConflict: 'purchase_id,user_id' });
+                if (partErr) {
+                  console.warn('purchase_participants insert error:', partErr);
+                }
+              }
+            }
           } catch (err) {
             console.warn('purchase_history insert error:', err);
           }
