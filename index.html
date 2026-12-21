@@ -1061,6 +1061,7 @@
             </select>
             <button type="button" id="btnGeoStores" class="btn" style="padding:4px 7px;font-size:11px;" title="Détecter les enseignes autour de vous (géolocalisation)">📍 Auto</button>
             <button type="button" id="btnAddCustomStore" class="btn" style="padding:4px 7px;font-size:11px;" title="Ajouter manuellement une enseigne">＋ Enseigne</button>
+            <button type="button" id="btnAdminRenameStoreTop" class="btn hidden" style="padding:4px 7px;font-size:11px;width:auto;height:auto;" title="Renommer le magasin sélectionné (admin)">✏️</button>
             <button type="button" id="btnAdminDeleteStoreTop" class="btn btn-ghost-danger hidden" style="padding:4px 7px;font-size:11px;width:auto;height:auto;" title="Supprimer le magasin sélectionné (admin)">🗑️</button>
             <button type="button" id="btnToggleOffline" class="sync-pill">
               <span class="dot"></span>
@@ -1292,7 +1293,7 @@
               <strong style="font-size:12px;text-transform:uppercase;color:#92400e;">Modération admin</strong>
               <div style="display:flex;align-items:center;gap:6px;">
                 <button type="button" id="btnOpenAdminStores" class="btn" style="padding:4px 8px;font-size:11px;">🏪 Enseignes</button>
-                <span style="font-size:11px;color:#78350f;">courtincharles@hotmail.fr</span>
+                <span style="font-size:11px;color:#78350f;">courtin.charles@hotmail.fr</span>
               </div>
             </div>
             <div id="adminObservationsList" class="item-list"></div>
@@ -1472,8 +1473,8 @@
     (() => {
       const STORAGE_KEY = 'simplyhome_courses_v4_3';
       const TOLERANCE = 0.05;
-      const ADMIN_EMAIL = 'courtincharles@hotmail.fr';
-      const isAdminUser = () => String(currentUser?.email || '').trim().toLowerCase() === ADMIN_EMAIL;
+      const ADMIN_EMAILS = ['courtincharles@hotmail.fr', 'courtin.charles@hotmail.fr'];
+      const isAdminUser = () => ADMIN_EMAILS.includes(String(currentUser?.email || '').trim().toLowerCase());
 
       const cfg = window.SIMPLYHOME_CONFIG || {};
       const hasSupabase = Boolean(window.supabase && cfg.supabaseUrl && cfg.supabasePublishableKey);
@@ -2892,20 +2893,35 @@
           listEl.innerHTML = '<div class="empty-box">Accès réservé à l’administrateur.</div>';
           return;
         }
-        const all = getAllStores().filter((s) => !DEFAULT_STORES.includes(s));
-        if (!all.length) {
-          listEl.innerHTML = '<div class="empty-box">Aucune enseigne personnalisée à modérer.</div>';
+        const geoList = getGeoStoreOptions();
+        const customOnly = getAllStores().filter(
+          (s) => !DEFAULT_STORES.includes(s) && !geoList.some((g) => g.label === s)
+        );
+        const rows = [
+          ...geoList.map((g) => ({
+            name: g.label,
+            meta: `Enseigne GPS (${Number(g.distanceKm).toFixed(1)} km)`,
+            isGeo: true
+          })),
+          ...customOnly.map((s) => ({
+            name: s,
+            meta: 'Enseigne personnalisée',
+            isGeo: false
+          }))
+        ];
+        if (!rows.length) {
+          listEl.innerHTML = '<div class="empty-box">Aucune enseigne à modérer. Utilise 📍 Auto pour détecter celles autour de toi.</div>';
           return;
         }
-        listEl.innerHTML = all.map((storeName) => `
+        listEl.innerHTML = rows.map((row) => `
           <div class="space-row">
             <div style="min-width:0;">
-              <strong>${esc(storeName)}</strong>
-              <div style="font-size:11px;color:var(--muted);">Enseigne personnalisée / détectée</div>
+              <strong>${esc(row.name)}</strong>
+              <div style="font-size:11px;color:var(--muted);">${esc(row.meta)}</div>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button type="button" class="btn" data-admin-store-rename="${esc(storeName)}">✏️</button>
-              <button type="button" class="btn btn-ghost-danger" data-admin-store-delete="${esc(storeName)}" title="Supprimer cette enseigne">🗑️</button>
+              <button type="button" class="btn" data-admin-store-rename="${esc(row.name)}" title="Renommer l’enseigne">✏️</button>
+              <button type="button" class="btn btn-ghost-danger" data-admin-store-delete="${esc(row.name)}" title="Supprimer cette enseigne">🗑️</button>
             </div>
           </div>
         `).join('');
@@ -2916,6 +2932,9 @@
         const clean = String(nextName || '').trim();
         if (!clean || clean === oldName) return;
 
+        if (Array.isArray(state.geoStores)) {
+          state.geoStores = state.geoStores.map((g) => (g && g.label === oldName ? { ...g, label: clean } : g));
+        }
         state.customStores = (state.customStores || []).map((s) => (s === oldName ? clean : s));
         if (state.store === oldName) state.store = clean;
         if (state.caddieStore === oldName) state.caddieStore = clean;
@@ -2948,6 +2967,9 @@
         if (!isAdminUser()) return;
         if (!window.confirm(`Supprimer l’enseigne « ${storeName} » ?`)) return;
 
+        if (Array.isArray(state.geoStores)) {
+          state.geoStores = state.geoStores.filter((g) => g && g.label !== storeName);
+        }
         state.customStores = (state.customStores || []).filter((s) => s !== storeName);
         if (state.store === storeName) state.store = 'Leclerc';
         if (state.caddieStore === storeName) state.caddieStore = state.store;
@@ -3199,9 +3221,14 @@
         if (topStoreSel && document.activeElement !== topStoreSel && topStoreSel.dataset.userInteracting !== '1' && topStoreSel.value !== state.store) {
           topStoreSel.value = state.store;
         }
+        const renStoreTopBtn = $('btnAdminRenameStoreTop');
+        if (renStoreTopBtn) {
+          const canRenameCurrent = isAdminUser() && Boolean(state.store) && !DEFAULT_STORES.includes(state.store);
+          renStoreTopBtn.classList.toggle('hidden', !canRenameCurrent);
+        }
         const delStoreTopBtn = $('btnAdminDeleteStoreTop');
         if (delStoreTopBtn) {
-          const canDeleteCurrent = isAdminUser() && !DEFAULT_STORES.includes(state.store);
+          const canDeleteCurrent = isAdminUser() && Boolean(state.store) && !DEFAULT_STORES.includes(state.store);
           delStoreTopBtn.classList.toggle('hidden', !canDeleteCurrent);
         }
         $('btnToggleOffline').classList.toggle('offline', state.offline || !supaReady);
@@ -3618,6 +3645,11 @@
         renderAdminComparatorModeration();
       }
 
+      $('btnAdminRenameStoreTop')?.addEventListener('click', () => {
+        if (!isAdminUser() || !state.store) return;
+        const next = window.prompt('Renommer l’enseigne sélectionnée :', state.store);
+        if (next && next.trim()) adminRenameStore(state.store, next.trim());
+      });
       $('btnAdminDeleteStoreTop')?.addEventListener('click', () => {
         if (!isAdminUser()) return;
         if (DEFAULT_STORES.includes(state.store)) {
