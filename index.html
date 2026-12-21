@@ -3810,9 +3810,15 @@
 
           if (res.isFinal) {
             setVoiceStatus(
-              price !== null ? `✓ Reconnu : « ${label} » — ${price.replace('.', ',')} €` : `✓ Reconnu : « ${label} »`,
+              price !== null ? `✓ Ajouté : « ${label} » — ${price.replace('.', ',')} €` : `✓ Ajouté : « ${label} »`,
               false
             );
+            setTimeout(() => {
+              const form = $('addShoppingForm');
+              if (form && $('shoppingInput').value.trim()) {
+                form.requestSubmit();
+              }
+            }, 600);
           }
         };
         recognition.onerror = (err) => {
