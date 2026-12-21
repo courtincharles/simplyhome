@@ -262,6 +262,38 @@
       color: var(--danger);
     }
 
+    .btn-mic {
+      padding: 0 12px;
+      min-width: 44px;
+      font-size: 15px;
+    }
+
+    .btn-mic.listening {
+      background: var(--danger);
+      color: #fff;
+      border-color: var(--danger);
+      animation: micPulse 1.1s ease-in-out infinite;
+    }
+
+    @keyframes micPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45); }
+      50% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+    }
+
+    .voice-status {
+      margin-top: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary-dark);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .voice-status.listening {
+      color: var(--danger);
+    }
+
     .invite-dot {
       background: var(--amber);
       color: #fff;
@@ -1049,8 +1081,10 @@
             <form id="addShoppingForm" class="form-row" style="flex-wrap:wrap;">
               <input id="shoppingInput" class="input" style="flex:1 1 180px;min-width:0;" type="text" placeholder="Ajouter un produit…" autocomplete="off" />
               <input id="shoppingPriceInput" class="input" style="flex:0 0 92px;text-align:right;" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Prix €" aria-label="Prix du produit" />
+              <button type="button" id="btnVoiceShopping" class="btn btn-mic" title="Dicter un produit et un prix (ex. : banane 2 euros 35)" aria-label="Dicter un produit">🎤</button>
               <button type="submit" class="btn btn-primary" style="padding:0 16px;font-size:16px;">+</button>
             </form>
+            <div id="voiceStatus" class="voice-status hidden"></div>
             <div id="suggestionsBox" class="suggestions hidden"></div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;margin-bottom:6px;">
               <div class="chips-label" style="margin:0;">Catalogue évolutif (parent + variantes)</div>
@@ -3700,6 +3734,102 @@
         const prod = findCatalogProduct(chip.dataset.chip);
         if (prod) addProductToTrip(prod.name, { parentId: prod.parentId });
       });
+
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      let recognition = null;
+      let isListening = false;
+
+      function setVoiceStatus(msg, listening = false) {
+        const el = $('voiceStatus');
+        if (!el) return;
+        el.textContent = msg || '';
+        el.classList.toggle('hidden', !msg);
+        el.classList.toggle('listening', listening);
+        $('btnVoiceShopping')?.classList.toggle('listening', listening);
+      }
+
+      function cleanDictatedProduct(raw) {
+        return String(raw || '')
+          .replace(/^(ajoute|ajouter|mets|mettre|prends|prendre)\s+(de\s+la\s+|de\s+l'|du\s+|des\s+|un\s+|une\s+)?/i, '')
+          .replace(/[.!?]+$/g, '')
+          .trim();
+      }
+
+      function parseVoiceTranscript(raw) {
+        let text = cleanDictatedProduct(raw);
+        let price = null;
+
+        // Ex. : "banane 2 euros 35", "banane 2,35 €", "banane 2.35"
+        const match = text.match(/^(.*?)\s+(?:a|à|au\s+prix\s+de\s+)?(\d+)\s*(?:euros?|€|\s*,\s*|\s*\.\s*)?\s*(\d{1,2})?\s*(?:centimes?|euros?|€)?$/i);
+        if (match) {
+          const label = match[1].trim();
+          const euros = match[2];
+          const cents = match[3];
+          if (label) {
+            const priceStr = cents ? `${euros}.${cents.padEnd(2, '0').slice(0, 2)}` : euros;
+            const parsed = parseFloat(priceStr);
+            if (!Number.isNaN(parsed) && parsed >= 0) {
+              price = parsed.toFixed(2);
+              text = label;
+            }
+          }
+        }
+
+        return { label: text, price };
+      }
+
+      function toggleVoiceShopping() {
+        if (!SpeechRec) {
+          showToast('Dictée vocale non supportée sur ce navigateur');
+          return;
+        }
+        if (isListening && recognition) {
+          recognition.stop();
+          return;
+        }
+        recognition = new SpeechRec();
+        recognition.lang = 'fr-FR';
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+
+        recognition.onstart = () => {
+          isListening = true;
+          setVoiceStatus('🎙️ Écoute en cours… dis par exemple « banane 2 euros 35 »', true);
+        };
+        recognition.onresult = (event) => {
+          const res = event.results[event.results.length - 1];
+          const { label, price } = parseVoiceTranscript(res[0]?.transcript || '');
+          if (!label) return;
+
+          $('shoppingInput').value = label;
+          $('shoppingInput').dispatchEvent(new Event('input'));
+
+          if (price !== null) {
+            $('shoppingPriceInput').value = price;
+          }
+
+          if (res.isFinal) {
+            setVoiceStatus(
+              price !== null ? `✓ Reconnu : « ${label} » — ${price.replace('.', ',')} €` : `✓ Reconnu : « ${label} »`,
+              false
+            );
+          }
+        };
+        recognition.onerror = (err) => {
+          isListening = false;
+          setVoiceStatus(err?.error === 'not-allowed' ? 'Micro refusé dans le navigateur.' : 'Erreur de dictée vocale.', false);
+        };
+        recognition.onend = () => {
+          isListening = false;
+          $('btnVoiceShopping')?.classList.remove('listening');
+          setTimeout(() => {
+            if (!isListening) setVoiceStatus('', false);
+          }, 1800);
+        };
+        recognition.start();
+      }
+
+      $('btnVoiceShopping')?.addEventListener('click', toggleVoiceShopping);
 
       $('addShoppingForm').addEventListener('submit', async (e) => {
         e.preventDefault();
